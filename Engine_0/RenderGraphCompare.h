@@ -13,7 +13,7 @@ namespace dEngine {
 
 	inline bool MergeBufferDescEqual(const BufferDesc& a, const BufferDesc& b) {
 		return a.size == b.size && a.usage == b.usage
-			&& a.hostVisible == b.hostVisible && a.crossFrame == b.crossFrame;
+			&& a.memory == b.memory && a.crossFrame == b.crossFrame;
 	}
 
 	inline bool MergeResourceDescEqual(const ResourceDesc& a, const ResourceDesc& b) {

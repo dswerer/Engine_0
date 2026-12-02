@@ -90,7 +90,7 @@ namespace dEngine::rhi {
 
 		VkBuffer                NativeHandle() const;
 		const BufferCreateInfo& Desc() const;
-		void*                   Map();        // 仅 hostVisible 可用，持久映射，不提供 Unmap
+		void*                   Map();        // 仅 HostVisible 缓冲可用，持久映射，不提供 Unmap
 		const void*             Map() const;  // 只读映射指针：写操作须用非 const 句柄
 
 		// 非一致内存显式可见性：主机写后须 Flush，GPU 写后主机读前须 Invalidate。

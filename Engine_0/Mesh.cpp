@@ -103,7 +103,7 @@ namespace dEngine {
 			for (const auto& binding : mesh.layout.bindings) {
 				if (!bindings.emplace(binding.binding, &binding).second)
 					fail("重复的顶点 binding " + std::to_string(binding.binding));
-				if (binding.perInstance) fail("Mesh 不保存逐实例顶点流");
+				if (binding.rate == rhi::VertexInputRate::PerInstance) fail("Mesh 不保存逐实例顶点流");
 				if (binding.stride == 0 || binding.stride % 4 != 0)
 					fail("当前浮点顶点布局要求 stride 非零且为 4 的倍数");
 			}

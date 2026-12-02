@@ -14,6 +14,7 @@ add_executable(CubeReflection
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../AssetCatalog.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../AssetPack.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../AssetLoader.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/../../ImageUpload.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../StbImageImpl.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../ShaderLibrary.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../rhi/RHI.cpp"

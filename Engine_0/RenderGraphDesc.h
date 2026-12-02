@@ -37,6 +37,10 @@ namespace dEngine {
 	using rhi::VertexInputBinding;
 	using rhi::VertexAttribute;
 	using rhi::ShaderStageDesc;
+	using rhi::SampleCount;
+	using rhi::BufferMemory;
+	using rhi::VertexInputRate;
+	using rhi::ResourceAccess;
 
 #pragma region ImageDesc
 
@@ -46,7 +50,7 @@ namespace dEngine {
 		uint32_t      depth = 1;       // 仅 Dim3D 有效
 		uint32_t      arrayLayers = 1; // 数组/Cube 层数（与 3D depth 是两个维度）
 		uint32_t      mipLevels = 1;
-		uint32_t      samples = 1;
+		rhi::SampleCount samples = rhi::SampleCount::X1;
 		ImageFormat   format = ImageFormat::None;
 		ImageViewType viewType = ImageViewType::Dim2D;
 		// 跨帧存活：帧首闭环上帧末次使用，仅帧内资源保持 false。
@@ -61,7 +65,7 @@ namespace dEngine {
 	struct BufferDesc {
 		uint64_t    size = 0;
 		BufferUsage usage = BufferUsage::None; // 显式创建位（Vertex/Index/Uniform/Storage/Transfer*）
-		bool        hostVisible = false;      // 决定 VMA 内存类型
+		rhi::BufferMemory memory = rhi::BufferMemory::DeviceLocal; // 决定 VMA 内存类型
 		// 跨帧存活：帧首补内存依赖（无布局语义）。
 		bool        crossFrame = false;
 	};

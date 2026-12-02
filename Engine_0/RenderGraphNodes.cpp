@@ -81,7 +81,7 @@ Buffer::Buffer(ResourceTopology&& topo, const rhi::Buffer* external)
 	const rhi::BufferCreateInfo& d = external->Desc();
 	mDesc.size = d.size;
 	mDesc.usage = d.usage;
-	mDesc.hostVisible = d.hostVisible;
+	mDesc.memory = d.memory;
 }
 
 std::unique_ptr<Resource> Resource::AutoAllocator(ResourceTopology&& topo, Type type, ResourceDesc desc,

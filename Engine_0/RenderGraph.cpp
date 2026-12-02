@@ -277,11 +277,11 @@ void RenderGraph::ResolvePassDesc(const std::set<uint32_t>& read, const std::set
 				return std::nullopt;
 			if (auto* img = std::get_if<ImageDesc>(&it->second.desc))
 				return AttShape{ img->format, img->width, img->height, img->arrayLayers,
-					img->samples == 0 ? 1u : img->samples };
+					rhi::SampleCountValue(img->samples) };
 			if (it->second.externalImage != nullptr) {
 				const rhi::ImageCreateInfo& d = it->second.externalImage->Desc();
 				return AttShape{ d.format, d.width, d.height, d.arrayLayers,
-					d.samples == 0 ? 1u : d.samples };
+					rhi::SampleCountValue(d.samples) };
 			}
 			return std::nullopt;
 		};
@@ -1044,7 +1044,7 @@ void RenderGraph::ProcessRegister() {
 				Buffer* altBuf = static_cast<Buffer*>(altRes);
 				const BufferDesc& ad = altBuf->get_desc();
 				if (ad.size != od.size || ad.usage != od.usage
-					|| ad.hostVisible != od.hostVisible)
+					|| ad.memory != od.memory)
 					HandleError(ErrorCode::MuxCandidateDescMismatch);
 
 				// Buffer 的创建 usage 完全由声明决定（不像图像有自动并集），三种来源都要校验：
@@ -1358,7 +1358,7 @@ void RenderGraph::SynthesizeHostImageStaging()
 		BufferDesc stDesc;
 		stDesc.size = bytes;
 		stDesc.usage = rhi::BufferUsage::TransferSrc | rhi::BufferUsage::TransferDst;
-		stDesc.hostVisible = true;
+		stDesc.memory = rhi::BufferMemory::HostVisible;
 		resourcePool.push_back(Resource::AutoAllocator(std::move(stTopo), Resource::Buffer, stDesc));
 		Resource* staging = resourcePool.back().get();
 
@@ -1652,7 +1652,7 @@ void RenderGraph::ResolveAliasGroups() {
 				else {
 					const BufferDesc& a = static_cast<const Buffer*>(r)->get_desc();
 					const BufferDesc& b = static_cast<const Buffer*>(first)->get_desc();
-					if (a.size != b.size || a.usage != b.usage || a.hostVisible != b.hostVisible) {
+					if (a.size != b.size || a.usage != b.usage || a.memory != b.memory) {
 						reason = AliasRejectReason::DescMismatch; break;
 					}
 				}
@@ -1851,12 +1851,12 @@ void RenderGraph::PrintGraph() {
 			std::cout << " desc=(" << FormatName(d.format) << " "
 				<< ViewTypeName(d.viewType) << " " << d.width << "x" << d.height
 				<< " depth=" << d.depth << " layers=" << d.arrayLayers
-				<< " mip=" << d.mipLevels << " samples=" << d.samples << ")";
+				<< " mip=" << d.mipLevels << " samples=" << rhi::SampleCountValue(d.samples) << ")";
 		}
 		else if (auto* buf = dynamic_cast<Buffer*>(r.get())) {
 			const BufferDesc& d = buf->get_desc();
 			std::cout << " desc=(" << d.size << "B usage=" << BufferUsageName(d.usage)
-				<< " hostVisible=" << (d.hostVisible ? "true" : "false") << ")";
+				<< " hostVisible=" << (d.memory == rhi::BufferMemory::HostVisible ? "true" : "false") << ")";
 		}
 		std::cout << "\n";
 	}
@@ -2033,7 +2033,7 @@ void RenderGraph::RealizeResource(Resource* resource) {
 		rhi::BufferCreateInfo info;
 		info.size = d.size;
 		info.usage = d.usage;
-		info.hostVisible = d.hostVisible;
+		info.memory = d.memory;
 		buf->m_rhiHandle = m_graphicDevice->CreateBuffer(info);
 		break;
 	}
@@ -2087,7 +2087,8 @@ void RenderGraph::RealizePass(Pass* pass) {
 		info.vertexBindings   = desc.pipeline.vertexBindings;
 		info.vertexAttributes = desc.pipeline.vertexAttributes;
 
-		uint32_t samples = 0;
+		rhi::SampleCount samples = rhi::SampleCount::X1;
+		bool samplesKnown = false;
 		for (const auto& att : desc.attachments) {
 			Resource* res = GetResource(*att.resourceId);
 			if (!res)
@@ -2096,9 +2097,9 @@ void RenderGraph::RealizePass(Pass* pass) {
 				HandleError(ErrorCode::ResourceTypeDescMismatch);
 			RealizeResource(res);
 			if (att.usage == Usage::ColorAttachment || att.usage == Usage::DepthStencilAttachment) {
-				const uint32_t s = static_cast<Image*>(res)->get_desc().samples;
-				if (samples == 0) samples = s == 0 ? 1 : s;
-				else if (samples != (s == 0 ? 1 : s))
+				const rhi::SampleCount s = static_cast<Image*>(res)->get_desc().samples;
+				if (!samplesKnown) { samples = s; samplesKnown = true; }
+				else if (samples != s)
 					HandleError(ErrorCode::ResolveSampleCountMismatch);
 			}
 			if (att.usage == Usage::ColorAttachment) {
@@ -2109,7 +2110,7 @@ void RenderGraph::RealizePass(Pass* pass) {
 				info.depthFormat = static_cast<Image*>(res)->get_desc().format;
 			}
 		}
-		info.samples = samples == 0 ? 1 : samples;
+		info.samples = samples;
 
 		const rhi::DescriptorSetLayout* externalSet0 =
 			desc.bindStaticHeap ? m_staticHeapLayout.get() : nullptr;
@@ -4617,7 +4618,7 @@ void RenderGraph::RetargetBorrowedBuffer(const std::string& name, const rhi::Buf
 
 	const rhi::BufferCreateInfo& d = external->Desc();
 	const BufferDesc& od = buf->get_desc();
-	if (od.size != d.size || od.usage != d.usage || od.hostVisible != d.hostVisible) {
+	if (od.size != d.size || od.usage != d.usage || od.memory != d.memory) {
 		std::cerr << "RenderGraph: RetargetBorrowedBuffer \"" << name
 			<< "\" 的描述与候选不一致，已拒绝换绑" << std::endl;
 		return;
@@ -4625,7 +4626,7 @@ void RenderGraph::RetargetBorrowedBuffer(const std::string& name, const rhi::Buf
 	buf->mExternal = external;
 	buf->mDesc.size = d.size;
 	buf->mDesc.usage = d.usage;
-	buf->mDesc.hostVisible = d.hostVisible;
+	buf->mDesc.memory = d.memory;
 }
 
 void RenderGraph::RealizeAllResources() {

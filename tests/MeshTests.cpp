@@ -33,7 +33,7 @@ namespace {
 		const uint16_t indices[] = {0, 1, 2};
 		Mesh mesh;
 		mesh.vertexCount = 5;
-		mesh.layout.bindings = {{7, 16, false}, {2, 16, false}};
+		mesh.layout.bindings = {{7, 16, rhi::VertexInputRate::PerVertex}, {2, 16, rhi::VertexInputRate::PerVertex}};
 		mesh.layout.attributes = {
 			{VertexSemantic::Position, 0, 7, rhi::VertexFormat::Float3, 4},
 			{VertexSemantic::Color, 0, 2, rhi::VertexFormat::Float4, 0}
@@ -129,7 +129,7 @@ int main() {
 		bad.vertexStreams[0].bytes.pop_back();
 		Reject(bad, "truncated stream");
 		bad = mesh;
-		bad.layout.bindings[0].perInstance = true;
+		bad.layout.bindings[0].rate = rhi::VertexInputRate::PerInstance;
 		Reject(bad, "per-instance stream rejected");
 		bad = mesh;
 		bad.layout.attributes[0].offset = UINT32_MAX - 3;

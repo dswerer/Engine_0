@@ -36,7 +36,7 @@ namespace dEngine {
 				const auto sourceLayout = std::find_if(layout.bindings.begin(), layout.bindings.end(),
 					[&](const rhi::VertexInputBinding& b) { return b.binding == attribute->binding; });
 				result.sourceBindings.push_back(attribute->binding);
-				result.vertexBindings.push_back({binding, sourceLayout->stride, false});
+				result.vertexBindings.push_back({binding, sourceLayout->stride, rhi::VertexInputRate::PerVertex});
 			}
 			result.vertexAttributes.push_back({input.location, binding, input.format, attribute->offset});
 		}
@@ -101,7 +101,7 @@ namespace dEngine {
 				[&](const rhi::VertexInputBinding& binding) { return binding.binding == actual.binding; });
 			if (wanted == expected.vertexBindings.end())
 				return fail("管线 binding 没有对应的 Mesh 流: " + std::to_string(actual.binding));
-			if (actual.perInstance)
+			if (actual.rate == rhi::VertexInputRate::PerInstance)
 				return fail("此 Mesh 管线入口只接受逐顶点流，binding " + std::to_string(actual.binding));
 			if (actual.stride != wanted->stride)
 				return fail("binding " + std::to_string(actual.binding) + " 的 stride 不匹配，Mesh="

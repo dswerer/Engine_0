@@ -100,7 +100,7 @@ bool BuildFrameGraph(RenderGraph& graph, const MeshGpu& cubeMesh,
 	BufferDesc uboDesc;
 	uboDesc.size = sizeof(SceneUniforms);
 	uboDesc.usage = rhi::BufferUsage::Uniform;
-	uboDesc.hostVisible = true;
+	uboDesc.memory = rhi::BufferMemory::HostVisible;
 	builder.DeclareBufferResource("SceneUniforms", uboDesc);
 
 	ImageOptions envOptions;

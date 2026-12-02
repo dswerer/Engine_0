@@ -79,7 +79,7 @@ bool LoadFishMesh(const std::string& path, dEngine::Mesh& out, std::string* erro
 	Mesh result;
 	result.name = "Fish";
 	result.vertexCount = static_cast<uint32_t>(vertices.size());
-	result.layout.bindings = {{0, sizeof(FishVertex), false}};
+	result.layout.bindings = {{0, sizeof(FishVertex), rhi::VertexInputRate::PerVertex}};
 	result.layout.attributes = {
 		{VertexSemantic::Position, 0, 0, rhi::VertexFormat::Float3, offsetof(FishVertex, pos)},
 		{VertexSemantic::Normal, 0, 0, rhi::VertexFormat::Float3, offsetof(FishVertex, normal)},
