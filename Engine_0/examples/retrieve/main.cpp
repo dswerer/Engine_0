@@ -11,8 +11,9 @@
 #include "ModulePack.h"
 #include "ShaderLibrary.h"
 #include "rhi/RHI.h"
-#include "AssimpMesh.h"
 #include "MeshGpu.h"
+#include "ModelImport.h"
+#include "ModelGpu.h"
 #include "MeshRenderGraph.h"
 #include "FrameData.h"
 #include "Camera.h"
@@ -470,7 +471,8 @@ bool BuildFrameGraph(RenderGraph& graph, const MeshGpu& fishMesh,
 	const vector<MeshShaderInput> fishInputs = {
 		{VertexSemantic::Position, 0, 0, rhi::VertexFormat::Float3},
 		{VertexSemantic::Normal, 0, 1, rhi::VertexFormat::Float3},
-		{VertexSemantic::TexCoord, 0, 2, rhi::VertexFormat::Float2}
+		{VertexSemantic::Tangent, 0, 2, rhi::VertexFormat::Float4},
+		{VertexSemantic::TexCoord, 0, 3, rhi::VertexFormat::Float2}
 	};
 	RenderPassDesc shadowDesc0;
 	{
@@ -770,24 +772,36 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 
-	Mesh mesh;
+	// 鱼网格由模型导入器产出：unitScale 与原示例的 0.05 一致，
+	// 三点 patch 供 fish.tesc/fish.tese 做 PN 三角。
+	ContentResolver modelResolver;
+	modelResolver.Mount("assets", kAssetDir);
+	ModelImportOptions importOptions;
+	importOptions.unitScale = 0.05f;
+	importOptions.patchControlPoints = 3;
+	importOptions.flipUVs = false;
 	std::string meshError;
-	if (!LoadFishMesh(kAssetDir + "/lowpoly_fish.glb", mesh, &meshError)) {
-		cerr << "鱼网格加载失败: " << meshError << "\n";
+	auto imported = ImportModel(modelResolver, "assets/lowpoly_fish.glb", importOptions, &meshError);
+	if (!imported) {
+		cerr << "鱼网格导入失败: " << meshError << "\n";
 		if (window) glfwDestroyWindow(window);
 		if (glfwInitialized) glfwTerminate();
 		return 1;
 	}
+	for (const std::string& warning : imported->warnings)
+		cout << "模型导入警告: " << warning << '\n';
+
+	auto fishModel = ModelGpu::Upload(*device, std::move(*imported), &meshError);
+	if (!fishModel) {
+		cerr << "鱼模型上传失败: " << meshError << '\n';
+		if (window) glfwDestroyWindow(window);
+		if (glfwInitialized) glfwTerminate();
+		return 1;
+	}
+	const Mesh& mesh = fishModel->Source().meshes.front().mesh;
+	const MeshGpu& fishGpu = *fishModel->Meshes().front();
 	cout << "Fish mesh loaded: verts=" << mesh.vertexCount
 	     << " indices=" << mesh.indices->IndexCount() << "\n";
-
-	const auto fishGpu = UploadMesh(*device, mesh, &meshError);
-	if (!fishGpu) {
-		cerr << meshError << '\n';
-		if (window) glfwDestroyWindow(window);
-		if (glfwInitialized) glfwTerminate();
-		return 1;
-	}
 
 	AtmosphereParams atmosphereParams;
 	atmosphereParams.H_Rayleigh = 8500.0f;
@@ -888,7 +902,7 @@ int main(int argc, char** argv) {
 		if (!graphReady) {
 			graph.emplace(device.get(), &shaders);
 			const rhi::Image* backbuffer = currentFrame.has_value() ? currentFrame->backbuffer : nullptr;
-			if (!BuildFrameGraph(*graph, *fishGpu, atmoUBO.get(),
+			if (!BuildFrameGraph(*graph, fishGpu, atmoUBO.get(),
 				t2a.get(), ms.get(), sa.get(), backbuffer, options.smoke, fishModule)) {
 				return 1;
 			}
