@@ -10,6 +10,9 @@
 #include "MeshGpu.h"
 #include "MeshRenderGraph.h"
 #include "CubeMesh.h"
+#include "Camera.h"
+#include "CameraInput.h"
+#include "Object.h"
 
 #include "stb_image/stb_image.h"
 #include "stb_image/stb_image_write.h"
@@ -20,7 +23,7 @@
 #undef CreateSemaphore
 
 #include <glm/glm.hpp>
-#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <chrono>
 #include <cmath>
@@ -50,10 +53,14 @@ namespace {
 constexpr uint32_t kWidth = 1280;
 constexpr uint32_t kHeight = 720;
 constexpr float    kFovY = 45.0f;
+constexpr float    kNearPlane = 0.1f;
+constexpr float    kFarPlane = 100.0f;
+constexpr float    kOrthoHeight = 3.2f;
 
 struct Options {
 	bool     smoke = false;
 	bool     limitFrames = false;
+	bool     orthographic = false;
 	uint32_t frames = 30;
 };
 
@@ -64,9 +71,16 @@ struct SceneUniforms {
 	glm::vec4 camRight;
 	glm::vec4 camUp;
 	glm::vec4 camForward;
-	glm::vec4 resolution; // x,y = 像素尺寸；z = tan(fov/2)
+	glm::vec4 resolution; // xy 为像素尺寸，z 为 tan(fov/2)（正交时为 0），w 为正交标志
 };
 static_assert(sizeof(SceneUniforms) == 208, "SceneUniforms 必须与 GLSL std140 布局一致");
+
+void SetCubeProjection(Camera& camera, bool orthographic) {
+	if (orthographic)
+		camera.SetOrthographic(kOrthoHeight, kNearPlane, kFarPlane);
+	else
+		camera.SetPerspective(glm::radians(kFovY), kNearPlane, kFarPlane);
+}
 
 // 用一次性 Host + Transfer 通道把全景图上传为 ShaderReadOnly 采样纹理
 unique_ptr<rhi::Image> UploadEnvironment(rhi::Device& device, const string& path) {
@@ -266,14 +280,19 @@ int main(int argc, char** argv) {
 			options.frames = static_cast<uint32_t>(std::atoi(argv[++i]));
 			options.limitFrames = true;
 		}
+		else if (std::strcmp(argv[i], "--orthographic") == 0) {
+			options.orthographic = true;
+		}
 	}
 
-	Mesh cubeMesh = examples::CreateCubeMesh(examples::CubeVertexStreams::Separate);
+	auto mesh = make_shared<Mesh>(examples::CreateCubeMesh(examples::CubeVertexStreams::Separate));
 	string meshError;
-	if (!cubeMesh.RecalculateBounds(&meshError)) {
+	if (!mesh->RecalculateBounds(&meshError)) {
 		cerr << meshError << '\n';
 		return 1;
 	}
+	Object cube(std::move(mesh));
+	const Mesh& cubeMesh = *cube.GetMesh();
 
 	const string shaderDir = CUBE_REFLECTION_SHADER_DIR;
 	const string assetDir = CUBE_REFLECTION_ASSET_DIR;
@@ -356,25 +375,34 @@ int main(int argc, char** argv) {
 	     << " indices=" << cubeMesh.indices->IndexCount() << " submeshes=" << cubeMesh.submeshes.size()
 	     << " vertexStreams=" << cubeMesh.vertexStreams.size() << " uploaded\n";
 
-	// 俯视相机：从斜上方看向原点，画面中同时可见顶面与两个侧面
-	const glm::vec3 eye(0.0f, 3.3f, 2.0f);
-	const glm::vec3 target(0.0f, 0.0f, 0.0f);
-	const glm::vec3 worldUp(0.0f, 0.0f, 1.0f);
-	const glm::vec3 forward = glm::normalize(target - eye);
-	const glm::vec3 right = glm::normalize(glm::cross(forward, worldUp));
-	const glm::vec3 up = glm::cross(right, forward);
+	Camera camera;
+	camera.SetPosition({0.0f, 3.3f, 2.0f});
+	camera.LookAt({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f});
+	camera.SetViewportSize(kWidth, kHeight);
+	SetCubeProjection(camera, options.orthographic);
 
-	glm::mat4 proj = glm::perspectiveRH_ZO(glm::radians(kFovY),
-		static_cast<float>(kWidth) / static_cast<float>(kHeight), 0.1f, 100.0f);
-	// Vulkan NDC y 轴朝下：翻转投影 Y，与 gl_FragCoord 的像素坐标对齐
-	proj[1][1] *= -1.0f;
-	const glm::mat4 view = glm::lookAt(eye, target, worldUp);
-	const glm::mat4 viewProj = proj * view;
-
+	CameraInput cameraInput(camera);
 	if (window != nullptr) {
+		glfwSetWindowUserPointer(window, &cameraInput);
+		glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+		glfwSetCursorPosCallback(window, [](GLFWwindow* w, double x, double y) {
+			static_cast<CameraInput*>(glfwGetWindowUserPointer(w))->OnCursorPosition(x, y);
+		});
+		glfwSetScrollCallback(window, [](GLFWwindow* w, double, double y) {
+			static_cast<CameraInput*>(glfwGetWindowUserPointer(w))->OnScroll(y);
+		});
+		glfwSetWindowFocusCallback(window, [](GLFWwindow* w, int) {
+			static_cast<CameraInput*>(glfwGetWindowUserPointer(w))->ResetCursor();
+		});
 		glfwSetKeyCallback(window, [](GLFWwindow* w, int key, int, int action, int) {
-			if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
+			if (action != GLFW_PRESS)
+				return;
+			if (key == GLFW_KEY_ESCAPE) {
 				glfwSetWindowShouldClose(w, GLFW_TRUE);
+			} else if (key == GLFW_KEY_P) {
+				auto& activeCamera = static_cast<CameraInput*>(glfwGetWindowUserPointer(w))->GetCamera();
+				SetCubeProjection(activeCamera, activeCamera.GetProjectionMode() == Camera::ProjectionMode::Perspective);
+			}
 		});
 	}
 
@@ -441,18 +469,20 @@ int main(int argc, char** argv) {
 
 		const float now = options.smoke ? 0.75f : std::chrono::duration<float>(Clock::now() - startTime).count();
 
-		glm::mat4 model = glm::rotate(glm::mat4(1.0f), now * 0.8f, glm::vec3(0.0f, 1.0f, 0.0f));
-		model = glm::rotate(model, now * 0.45f, glm::vec3(1.0f, 0.0f, 0.0f));
+		cube.GetTransform().rotation = glm::angleAxis(now * 0.8f, glm::vec3(0.0f, 1.0f, 0.0f))
+			* glm::angleAxis(now * 0.45f, glm::vec3(1.0f, 0.0f, 0.0f));
 
+		const bool orthographic = camera.GetProjectionMode() == Camera::ProjectionMode::Orthographic;
 		SceneUniforms uniforms;
-		uniforms.viewProj = viewProj;
-		uniforms.model = model;
-		uniforms.camPosition = glm::vec4(eye, 1.0f);
-		uniforms.camRight = glm::vec4(right, 0.0f);
-		uniforms.camUp = glm::vec4(up, 0.0f);
-		uniforms.camForward = glm::vec4(forward, 0.0f);
+		uniforms.viewProj = camera.GetViewProjectionMatrix();
+		uniforms.model = cube.GetModelMatrix();
+		uniforms.camPosition = glm::vec4(camera.GetPosition(), 1.0f);
+		uniforms.camRight = glm::vec4(camera.GetRight(), 0.0f);
+		uniforms.camUp = glm::vec4(camera.GetUp(), 0.0f);
+		uniforms.camForward = glm::vec4(camera.GetForward(), 0.0f);
 		uniforms.resolution = glm::vec4(static_cast<float>(kWidth), static_cast<float>(kHeight),
-			std::tan(glm::radians(kFovY) * 0.5f), 0.0f);
+			orthographic ? 0.0f : std::tan(camera.GetVerticalFovRadians() * 0.5f),
+			orthographic ? 1.0f : 0.0f);
 
 		HostPass* update = static_cast<HostPass*>(graph->FindPass("UpdateScene"));
 		update->SetCallback([uniforms](HostContext& ctx) {
@@ -509,7 +539,8 @@ int main(int argc, char** argv) {
 				if (capturedScenePixels[i] > 127) ++cubePixels;
 
 			std::filesystem::create_directories("out");
-			const string outputPath = "out/cube_reflection_smoke.png";
+			const string outputPath = options.orthographic
+				? "out/cube_reflection_orthographic_smoke.png" : "out/cube_reflection_smoke.png";
 			const bool written = stbi_write_png(outputPath.c_str(), static_cast<int>(kWidth), static_cast<int>(kHeight),
 				4, capturedPixels.data(), static_cast<int>(kWidth) * 4) != 0;
 			smokeOk = written && maxLuma > minLuma && cubePixels > 0

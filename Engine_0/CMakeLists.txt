@@ -6,6 +6,11 @@
 add_executable (Engine_0 
 "Engine_0.cpp" 
 "Engine_0.h" 
+"Transform.h"
+"Object.h"
+"Camera.h"
+"Camera.cpp"
+"CameraInput.h"
 "Mesh.h"
 "Mesh.cpp"
 "MeshDrawData.h"

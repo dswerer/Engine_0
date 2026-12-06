@@ -1,4 +1,4 @@
-# Mesh 测试与属性查看
+# Mesh 与场景变换测试
 
 此前运行过的 68 项检查位于被忽略的 `out/mesh-check`，没有纳入项目测试入口。现在正式源码在本目录，CMake/CTest 可以独立构建和运行，不依赖旧的 out 文件或已编译二进制。
 
@@ -32,8 +32,9 @@ ctest --test-dir out/mesh-tests-root --output-on-failure -V
 | mesh.cpu | 75 项几何与元数据查询检查，覆盖多流、索引/非索引、baseVertex、范围溢出、语义、多 UV/颜色、NaN/Inf、包围盒及失败不部分修改 |
 | mesh.draw_mapping | 25 项绘制适配检查和 29 项管线检查，覆盖自动填充、技术状态保留、stride、输入率、location/format/offset、拓扑、patch 大小、重复/额外输入及向量乱序 |
 | mesh.inspect | 运行实际属性输出程序并检查成功状态 |
+| scene.transforms | 共享 Mesh、独立变换、TRS 次序、MVP、透视与正交裁剪空间、鼠标与滚轮回调 |
 
-这些数量对应测试程序内的断言。CTest 共注册 3 项 CPU 测试。两个断言程序在失败时返回非零状态，Release 构建也会执行检查。
+CTest 共注册 4 项 CPU 测试，Release 构建也会执行检查。
 
 ## 查看可观测属性
 
@@ -64,11 +65,11 @@ CubeReflection 使用源 binding 7 和 2 的双顶点流。测试通过 `UploadM
 cmake -S . -B out/mesh-render -G Ninja `
   -DENGINE0_BUILD_RETRIEVE=OFF -DENGINE0_ENABLE_GPU_TESTS=ON `
   "-DCMAKE_PREFIX_PATH=D:/dependencies/install"
-cmake --build out/mesh-render --target CubeReflection Engine0MeshTests Engine0MeshDrawTests Engine0MeshInspect
+cmake --build out/mesh-render --target CubeReflection Engine0MeshTests Engine0MeshDrawTests Engine0MeshInspect Engine0SceneTests
 ctest --test-dir out/mesh-render --output-on-failure -V
 ```
 
-注册 GPU 测试需保持 BUILD_TESTING=ON（默认值）。GPU 用例标记为 gpu，可用 `ctest --test-dir out/mesh-render -L gpu -V` 单独运行。图像输出位于该构建目录的 out/cube_reflection_smoke.png。
+注册 GPU 测试需保持 BUILD_TESTING=ON（默认值）。`mesh.gpu_smoke` 验证透视投影，`scene.gpu_orthographic` 验证正交投影。可用 `ctest --test-dir out/mesh-render -L gpu -V` 运行这两项测试。两张回读图片保存在构建目录下的 `out/`。
 
 也可以手动运行：
 
