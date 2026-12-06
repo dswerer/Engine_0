@@ -17,6 +17,7 @@
 #include "MeshRenderGraph.h"
 #include "FrameData.h"
 #include "Camera.h"
+#include "CameraInput.h"
 
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3.h>
@@ -83,11 +84,8 @@ struct Options {
 };
 
 struct AppInput {
-	Camera* camera = nullptr;
-	bool*   sunProc = nullptr;
-	bool    firstMouse = true;
-	float   lastX = 0.0f;
-	float   lastY = 0.0f;
+	CameraInput cameraInput;
+	bool& sunProc;
 };
 
 glm::mat4 MakeLightSpace(const glm::vec3& lightDir, const glm::vec3& lightPos) {
@@ -693,10 +691,12 @@ int main(int argc, char** argv) {
 	}
 
 	GLFWwindow* window = nullptr;
-	AppInput input;
 	Camera camera;
-	camera.position = glm::vec3(0.0f, 45.0f, -90.0f);
-	camera.pitch = glm::radians(-8.0f);
+	camera.SetPosition({0.0f, 45.0f, -90.0f});
+	camera.LookAt({0.0f, 45.0f, 0.0f});
+	camera.Rotate(0.0f, glm::radians(-8.0f));
+	camera.SetViewportSize(kWidth, kHeight);
+	camera.SetPerspective(glm::radians(45.0f), 0.1f, 10000.0f);
 	bool glfwInitialized = false;
 
 	if (!options.smoke) {
@@ -839,36 +839,26 @@ int main(int argc, char** argv) {
 	float previousTime = 0.0f;
 	float sunApproach = 0.0f;
 	bool sunProc = true;
+	AppInput input{CameraInput(camera, 5.0f), sunProc};
 
 	if (window != nullptr) {
-		input.camera = &camera;
-		input.sunProc = &sunProc;
 		glfwSetWindowUserPointer(window, &input);
 		glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-		glfwSetCursorPosCallback(window, [](GLFWwindow* w, double xpos, double ypos) {
-			AppInput* in = static_cast<AppInput*>(glfwGetWindowUserPointer(w));
-			if (in->firstMouse) {
-				in->lastX = static_cast<float>(xpos);
-				in->lastY = static_cast<float>(ypos);
-				in->firstMouse = false;
-			}
-			float dx = static_cast<float>(xpos) - in->lastX;
-			float dy = in->lastY - static_cast<float>(ypos);
-			in->lastX = static_cast<float>(xpos);
-			in->lastY = static_cast<float>(ypos);
-			// Vulkan 投影翻转了 Y：鼠标上移应抬头（pitch 增大），滚轮上滚应前进
-			in->camera->rotate(glm::radians(-0.1f * dx), glm::radians(0.1f * dy));
+		glfwSetCursorPosCallback(window, [](GLFWwindow* w, double x, double y) {
+			static_cast<AppInput*>(glfwGetWindowUserPointer(w))->cameraInput.OnCursorPosition(x, y);
 		});
-		glfwSetScrollCallback(window, [](GLFWwindow* w, double, double yoffset) {
-			AppInput* in = static_cast<AppInput*>(glfwGetWindowUserPointer(w));
-			in->camera->moveForward(0.5f * static_cast<float>(yoffset) * 10.0f);
+		glfwSetScrollCallback(window, [](GLFWwindow* w, double, double y) {
+			static_cast<AppInput*>(glfwGetWindowUserPointer(w))->cameraInput.OnScroll(y);
+		});
+		glfwSetWindowFocusCallback(window, [](GLFWwindow* w, int) {
+			static_cast<AppInput*>(glfwGetWindowUserPointer(w))->cameraInput.ResetCursor();
 		});
 		glfwSetKeyCallback(window, [](GLFWwindow* w, int key, int, int action, int) {
 			AppInput* in = static_cast<AppInput*>(glfwGetWindowUserPointer(w));
 			if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
 				glfwSetWindowShouldClose(w, GLFW_TRUE);
-			if (key == GLFW_KEY_SPACE && action == GLFW_PRESS && in->sunProc != nullptr)
-				*in->sunProc = !*in->sunProc;
+			if (key == GLFW_KEY_SPACE && action == GLFW_PRESS)
+				in->sunProc = !in->sunProc;
 		});
 	}
 
@@ -947,12 +937,7 @@ int main(int argc, char** argv) {
 			-std::cos(sunApproach * 0.1f), std::sin(sunApproach * 0.1f)));
 		glm::vec3 dlightDir = -lightTravelDir;
 
-		glm::mat4 proj = glm::perspectiveRH_ZO(glm::radians(45.0f),
-			static_cast<float>(kWidth) / static_cast<float>(kHeight), 0.1f, 10000.0f);
-		// Vulkan NDC y 向下：翻转投影 Y，使天空在上、地面在下，并与 gl_FragCoord 对齐
-		proj[1][1] *= -1.0f;
-		glm::mat4 view = camera.view();
-		glm::mat4 PMat = proj * view;
+		glm::mat4 PMat = camera.GetViewProjectionMatrix();
 		glm::mat4 PMat_iv = glm::inverse(PMat);
 		glm::mat4 lightSpace = MakeLightSpace(lightTravelDir, glm::vec3(5.0f, 5.0f, 5.0f));
 
@@ -964,7 +949,7 @@ int main(int argc, char** argv) {
 		frameUniforms.resolution = glm::vec2(static_cast<float>(kWidth), static_cast<float>(kHeight));
 		frameUniforms.time = now;
 		frameUniforms.lightCol = glm::vec3(1.0f, 1.0f, 1.0f);
-		frameUniforms.cameraPos = glm::vec4(camera.position, 1.0f);
+		frameUniforms.cameraPos = glm::vec4(camera.GetPosition(), 1.0f);
 		frameUniforms.lightDir = glm::vec4(lightTravelDir, 0.0f);
 
 		ShadowUniforms shadowUniforms;

@@ -337,12 +337,17 @@ cmake --build out\build\x64-debug --target retrieve_modules
 
 位于 `Engine_0/examples/cube_reflection/`：`Device::UploadImage` 一次性上载全景环境贴图，`Cube` Pass 绘制带深度测试的旋转立方体，`Composite` 全屏采样合成。环境贴图经 `DeclareStaticTexture` 注册到 set 0 slot 0，着色器通过 `sampler2D staticTextures[16]` 采样；设备不支持静态堆时回退独立采样绑定。
 
+`Object` 持有可共享的 Mesh，每个对象用自己的平移、旋转和缩放得到 `M = T * R * S`。`Camera` 按位置、朝向和投影参数得到 `P * V`，顶点着色器以 `P * V * M` 将局部坐标变换到裁剪空间。CubeReflection 和 Retrieve 都使用这套相机。
+
+移动鼠标转向，滚轮沿视线前进或后退。CubeReflection 按 `P` 切换透视和正交投影，按 `Esc` 退出。
+
 ```powershell
 .\out\build\x64-debug\Engine_0\examples\cube_reflection\CubeReflection.exe
 .\out\build\x64-debug\Engine_0\examples\cube_reflection\CubeReflection.exe --smoke 30
+.\out\build\x64-debug\Engine_0\examples\cube_reflection\CubeReflection.exe --smoke 30 --orthographic
 ```
 
-冒烟模式输出 `out/cube_reflection_smoke.png`，并打印 `Static texture heap ok: slot=0`。
+两种投影的冒烟图片分别保存为 `out/cube_reflection_smoke.png` 和 `out/cube_reflection_orthographic_smoke.png`。
 
 ---
 

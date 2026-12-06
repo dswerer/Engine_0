@@ -3,7 +3,7 @@
 add_executable(Retrieve
 	"main.cpp"
 	"FrameData.h"
-	"Camera.h"
+	"${CMAKE_CURRENT_SOURCE_DIR}/../../Camera.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../Mesh.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../MeshDrawData.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../MeshGpu.cpp"

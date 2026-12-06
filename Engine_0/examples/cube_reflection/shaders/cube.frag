@@ -30,7 +30,9 @@ vec2 EnvUV(vec3 dir)
 
 void main()
 {
-	vec3 viewDir = normalize(vWorldPos - SceneUniforms.camPosition.xyz);
+	vec3 viewDir = (SceneUniforms.resolution.w > 0.5)
+		? SceneUniforms.camForward.xyz
+		: normalize(vWorldPos - SceneUniforms.camPosition.xyz);
 	vec3 reflectDir = reflect(viewDir, normalize(vNormal));
 	vec3 env = texture(EnvTexture, EnvUV(reflectDir)).rgb;
 	// 镜面反射：整体略压暗，避免与同色系背景完全融为一体

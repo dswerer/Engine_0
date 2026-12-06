@@ -20,6 +20,6 @@ void main()
 {
 	vec4 worldPos = SceneUniforms.model * vec4(aPos, 1.0);
 	vWorldPos = worldPos.xyz;
-	vNormal = mat3(SceneUniforms.model) * aNormal;
+	vNormal = transpose(inverse(mat3(SceneUniforms.model))) * aNormal;
 	gl_Position = SceneUniforms.viewProj * worldPos;
 }
