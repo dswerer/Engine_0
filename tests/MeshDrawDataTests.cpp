@@ -49,7 +49,7 @@ int main() {
 		stream.bytes.resize(sizeof(normals));
 		std::memcpy(stream.bytes.data(), normals, sizeof(normals));
 		separate.vertexStreams.insert(separate.vertexStreams.begin(), std::move(stream));
-		separate.layout.bindings.push_back({2, 12, false});
+		separate.layout.bindings.push_back({2, 12, rhi::VertexInputRate::PerVertex});
 		separate.layout.attributes[1].binding = 2;
 		separate.layout.attributes[1].offset = 0;
 		auto reversed = inputs;
@@ -163,7 +163,7 @@ int main() {
 		wrongPipeline.vertexBindings[0].binding = 7;
 		RejectPipeline(wrongPipeline, "binding", "reject unmapped pipeline buffer binding");
 		wrongPipeline = pipeline;
-		wrongPipeline.vertexBindings[0].perInstance = true;
+		wrongPipeline.vertexBindings[0].rate = rhi::VertexInputRate::PerInstance;
 		RejectPipeline(wrongPipeline, "binding", "do not silently treat vertex data as instance data");
 		wrongPipeline = pipeline;
 		wrongPipeline.topology = rhi::PrimitiveTopology::LineList;
@@ -185,7 +185,7 @@ int main() {
 		wrongPipeline.vertexAttributes.push_back({2, 0, rhi::VertexFormat::Float3, 0});
 		RejectPipeline(wrongPipeline, "MeshPipeline", "extra pipeline attribute must not bypass the contract");
 		wrongPipeline = pipeline;
-		wrongPipeline.vertexBindings.push_back({1, 16, true});
+		wrongPipeline.vertexBindings.push_back({1, 16, rhi::VertexInputRate::PerInstance});
 		RejectPipeline(wrongPipeline, "MeshPipeline", "external instance streams need a separate explicit interface");
 		wrongPipeline = pipeline;
 		wrongPipeline.cullMode = rhi::CullMode::Front;

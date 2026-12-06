@@ -1,6 +1,6 @@
 #include "AssetLoader.h"
 
-#include "external/stb_image/stb_image.h"
+#include "ImageUpload.h"
 #include "rhi/RHI.h"
 
 #include <cstring>
@@ -64,7 +64,7 @@ namespace dEngine {
 			if (asset.height != 0 && entry.info.height != asset.height) continue;
 			if (asset.depth != entry.info.depth) continue;
 			if (asset.arrayLayers != entry.info.arrayLayers) continue;
-			if (asset.samples != entry.info.samples) continue;
+			if (asset.samples != rhi::SampleCountValue(entry.info.samples)) continue;
 			if (asset.mipLevels != 0 && entry.info.mipLevels != asset.mipLevels) continue;
 			return &entry;
 		}
@@ -151,54 +151,21 @@ namespace dEngine {
 			return nullptr;
 		}
 
-		stbi_set_flip_vertically_on_load(asset->flipY ? 1 : 0);
-		int width = 0, height = 0, sourceChannels = 0;
-		stbi_uc* pixels = stbi_load_from_memory(bytes.data(),
-			static_cast<int>(bytes.size()), &width, &height, &sourceChannels, channels);
-		if (pixels == nullptr) {
-			SetError(error, "图像解码失败: " + asset->logicalPath);
-			return nullptr;
-		}
-		if ((asset->width != 0 && static_cast<uint32_t>(width) != asset->width)
-			|| (asset->height != 0 && static_cast<uint32_t>(height) != asset->height)) {
-			stbi_image_free(pixels);
-			SetError(error, "解码尺寸与清单不一致: " + asset->name);
-			return nullptr;
-		}
-
-		// BGRA 需要交换 R/B 通道
-		if (effective == rhi::ImageFormat::BGRA8 || effective == rhi::ImageFormat::BGRA8Srgb) {
-			const size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
-			for (size_t i = 0; i < pixelCount; ++i) {
-				std::swap(pixels[i * 4 + 0], pixels[i * 4 + 2]);
-			}
-		}
-
-		rhi::ImageCreateInfo info;
-		info.width = static_cast<uint32_t>(width);
-		info.height = static_cast<uint32_t>(height);
-		info.depth = 1;
-		info.arrayLayers = 1;
-		info.mipLevels = 1;
-		info.samples = 1;
-		info.format = effective;
-		info.viewType = rhi::ImageViewType::Dim2D;
-		info.usage = asset->usage;
-
-		const uint64_t byteSize = static_cast<uint64_t>(width) * static_cast<uint64_t>(height)
-			* static_cast<uint64_t>(channels);
-		auto image = m_device.UploadImage(pixels, byteSize, info, asset->initialLayout);
-		stbi_image_free(pixels);
-		if (!image) {
-			SetError(error, "图像上传失败: " + asset->name);
-			return nullptr;
-		}
+		EncodedImageUpload desc;
+		desc.format = effective;
+		desc.usage = asset->usage;
+		desc.finalLayout = asset->initialLayout;
+		desc.flipY = asset->flipY;
+		desc.expectedWidth = asset->width;
+		desc.expectedHeight = asset->height;
+		auto uploaded = UploadEncodedImage(m_device, bytes, desc, asset->name, error);
+		if (!uploaded) return nullptr;
 
 		ImageEntry entry;
 		entry.identity = key;
-		entry.info = info;
+		entry.info = uploaded->info;
 		entry.flipY = asset->flipY;
-		entry.image = std::move(image);
+		entry.image = std::move(uploaded->image);
 		m_images[key].push_back(std::move(entry));
 		return m_images[key].back().image.get();
 	}
@@ -253,8 +220,8 @@ namespace dEngine {
 			buffer = m_device.UploadBuffer(bytes.data(), byteSize, asset->usage);
 		}
 		else {
-			buffer = m_device.CreateBuffer({ byteSize, asset->usage, false });
-			auto staging = m_device.CreateBuffer({ byteSize, rhi::BufferUsage::TransferSrc, true });
+			buffer = m_device.CreateBuffer({ byteSize, asset->usage, rhi::BufferMemory::DeviceLocal });
+			auto staging = m_device.CreateBuffer({ byteSize, rhi::BufferUsage::TransferSrc, rhi::BufferMemory::HostVisible });
 			if (buffer && staging) {
 				std::memcpy(staging->Map(), bytes.data(), static_cast<size_t>(byteSize));
 				staging->Flush();

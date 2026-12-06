@@ -120,6 +120,8 @@ void RenderGraph::HandleError(ErrorCode code) {
 		std::cerr << "RenderGraph: Pass 类型与 Desc 不匹配" << std::endl; break;
 	case ErrorCode::ResourceTypeDescMismatch:
 		std::cerr << "RenderGraph: Resource 类型与 Desc 不匹配（或该类型节点尚未实现）" << std::endl; break;
+	case ErrorCode::InvalidRecordingFrameSlot:
+		std::cerr << "RenderGraph: 帧槽与设备不匹配，或计划/绑定变化后当前槽尚未回收" << std::endl; break;
 	case ErrorCode::DeviceNotSet:
 		std::cerr << "RenderGraph: 未设置 Device（先调用 SetDevice 再 Realize）" << std::endl; break;
 	case ErrorCode::ColorSlotNotDense:
@@ -277,11 +279,11 @@ void RenderGraph::ResolvePassDesc(const std::set<uint32_t>& read, const std::set
 				return std::nullopt;
 			if (auto* img = std::get_if<ImageDesc>(&it->second.desc))
 				return AttShape{ img->format, img->width, img->height, img->arrayLayers,
-					img->samples == 0 ? 1u : img->samples };
+					rhi::SampleCountValue(img->samples) };
 			if (it->second.externalImage != nullptr) {
 				const rhi::ImageCreateInfo& d = it->second.externalImage->Desc();
 				return AttShape{ d.format, d.width, d.height, d.arrayLayers,
-					d.samples == 0 ? 1u : d.samples };
+					rhi::SampleCountValue(d.samples) };
 			}
 			return std::nullopt;
 		};
@@ -1044,7 +1046,7 @@ void RenderGraph::ProcessRegister() {
 				Buffer* altBuf = static_cast<Buffer*>(altRes);
 				const BufferDesc& ad = altBuf->get_desc();
 				if (ad.size != od.size || ad.usage != od.usage
-					|| ad.hostVisible != od.hostVisible)
+					|| ad.memory != od.memory)
 					HandleError(ErrorCode::MuxCandidateDescMismatch);
 
 				// Buffer 的创建 usage 完全由声明决定（不像图像有自动并集），三种来源都要校验：
@@ -1166,11 +1168,30 @@ void RenderGraph::EnsureFrameSlots(uint32_t count) {
 }
 
 void RenderGraph::BeginFrame(uint32_t slot) {
+	if (m_graphicDevice == nullptr)
+		HandleError(ErrorCode::DeviceNotSet);
+	if (slot != m_graphicDevice->CurrentFrameSlot())
+		HandleError(ErrorCode::InvalidRecordingFrameSlot);
 	m_currentSlot = slot;
-	EnsureFrameSlots(slot + 1);
-	m_frameSlots[slot].frameSerial++;
-	if (ApplyMuxSelection(slot))
-		RefreshSlotDescriptorSets(slot);
+}
+
+void RenderGraph::PrepareRecording() {
+	if (m_graphicDevice == nullptr)
+		HandleError(ErrorCode::DeviceNotSet);
+	m_currentSlot = m_graphicDevice->CurrentFrameSlot();
+	EnsureFrameSlots(FrameSlotCount());
+	ApplyMuxSelection(m_currentSlot);
+	auto& st = m_frameSlots[m_currentSlot];
+	const uint64_t generation = m_graphicDevice->CurrentFrameSlotGeneration();
+	if (st.descriptorPlanVersion != m_planVersion || st.descriptorBindingVersion != m_bindingVersion) {
+		// Unsubmitted command lists may still reference the descriptor sets.
+		if (st.recordedGeneration == generation)
+			HandleError(ErrorCode::InvalidRecordingFrameSlot);
+		RefreshSlotDescriptorSets(m_currentSlot);
+		st.descriptorPlanVersion = m_planVersion;
+		st.descriptorBindingVersion = m_bindingVersion;
+	}
+	st.recordedGeneration = generation;
 }
 
 void RenderGraph::SetMuxSelection(const std::string& muxPass, uint32_t slot, uint32_t index) {
@@ -1194,20 +1215,14 @@ void RenderGraph::SetMuxSelection(const std::string& muxPass, uint32_t slot, uin
 	EnsureFrameSlots(slot + 1);
 	FrameSlotState& st = m_frameSlots[slot];
 	if (st.muxSelections.size() < m_muxes.size()) st.muxSelections.resize(m_muxes.size(), 0);
-	if (st.appliedSelections.size() < m_muxes.size())
-		st.appliedSelections.resize(m_muxes.size(), UINT32_MAX);
 	st.muxSelections[muxIndex] = index;
 }
 
-bool RenderGraph::ApplyMuxSelection(uint32_t slot) {
-	if (slot >= m_frameSlots.size() || m_muxes.empty())
-		return false;
+void RenderGraph::ApplyMuxSelection(uint32_t slot) {
+	if (m_muxes.empty())
+		return;
 	FrameSlotState& st = m_frameSlots[slot];
 	if (st.muxSelections.size() < m_muxes.size()) st.muxSelections.resize(m_muxes.size(), 0);
-	if (st.appliedSelections.size() < m_muxes.size())
-		st.appliedSelections.resize(m_muxes.size(), UINT32_MAX);
-
-	bool changed = false;
 	for (size_t i = 0; i < m_muxes.size(); ++i) {
 		const MuxEntry& mux = m_muxes[i];
 		Resource* outRes = GetResource(mux.outputResId);
@@ -1223,31 +1238,26 @@ bool RenderGraph::ApplyMuxSelection(uint32_t slot) {
 
 		if (mux.outputType == Resource::Image) {
 			const rhi::Image* handle = static_cast<Image*>(altRes)->get_rhi();
-			if (handle == nullptr) {
-				std::cerr << "RenderGraph: mux 候选 \"" << altRes->get_name() << "\" 尚未实例化" << std::endl;
-				continue;
-			}
+			if (handle == nullptr)
+				HandleError(ErrorCode::ResourceNotRegistered);
 			Image* outImg = static_cast<Image*>(outRes);
-			if (outImg->mExternal != handle || st.appliedSelections[i] != index) {
-				RetargetBorrowedImage(outRes->get_name(), handle);
-				changed = true;
+			if (outImg->mExternal != handle) {
+				// The plan tracks each candidate backing. The Mux output is only a proxy.
+				outImg->mExternal = handle;
+				++m_bindingVersion;
 			}
 		}
 		else {
 			const rhi::Buffer* handle = static_cast<Buffer*>(altRes)->get_rhi();
-			if (handle == nullptr) {
-				std::cerr << "RenderGraph: mux 候选 \"" << altRes->get_name() << "\" 尚未实例化" << std::endl;
-				continue;
-			}
+			if (handle == nullptr)
+				HandleError(ErrorCode::ResourceNotRegistered);
 			Buffer* outBuf = static_cast<Buffer*>(outRes);
-			if (outBuf->mExternal != handle || st.appliedSelections[i] != index) {
-				RetargetBorrowedBuffer(outRes->get_name(), handle);
-				changed = true;
+			if (outBuf->mExternal != handle) {
+				outBuf->mExternal = handle;
+				++m_bindingVersion;
 			}
 		}
-		st.appliedSelections[i] = index;
 	}
-	return changed;
 }
 
 void RenderGraph::RefreshSlotDescriptorSets(uint32_t slot) {
@@ -1266,21 +1276,16 @@ void RenderGraph::RefreshSlotDescriptorSets(uint32_t slot) {
 		if (p->get_type() == Pass::Render) {
 			auto* rp = static_cast<RenderPass*>(p);
 			if (rp->m_rhiHandle)
-				RealizeShaderSets(*rp->m_rhiHandle, rp->mDesc.shaderBindings, sets, rp->m_topo,
+				WriteShaderSets(*rp->m_rhiHandle, rp->mDesc.shaderBindings, sets, id,
 					rp->mDesc.bindStaticHeap ? 1u : 0u);
 		}
 		else if (p->get_type() == Pass::Compute) {
 			auto* cp = static_cast<ComputePass*>(p);
 			if (cp->m_rhiHandle)
-				RealizeShaderSets(*cp->m_rhiHandle, cp->mDesc.shaderBindings, sets, cp->m_topo,
+				WriteShaderSets(*cp->m_rhiHandle, cp->mDesc.shaderBindings, sets, id,
 					cp->mDesc.bindStaticHeap ? 1u : 0u);
 		}
 	}
-}
-
-void RenderGraph::RefreshAllSlotDescriptorSets() {
-	for (uint32_t slot = 0; slot < m_frameSlots.size(); ++slot)
-		RefreshSlotDescriptorSets(slot);
 }
 
 void RenderGraph::SynthesizeHostImageStaging()
@@ -1358,7 +1363,7 @@ void RenderGraph::SynthesizeHostImageStaging()
 		BufferDesc stDesc;
 		stDesc.size = bytes;
 		stDesc.usage = rhi::BufferUsage::TransferSrc | rhi::BufferUsage::TransferDst;
-		stDesc.hostVisible = true;
+		stDesc.memory = rhi::BufferMemory::HostVisible;
 		resourcePool.push_back(Resource::AutoAllocator(std::move(stTopo), Resource::Buffer, stDesc));
 		Resource* staging = resourcePool.back().get();
 
@@ -1652,7 +1657,7 @@ void RenderGraph::ResolveAliasGroups() {
 				else {
 					const BufferDesc& a = static_cast<const Buffer*>(r)->get_desc();
 					const BufferDesc& b = static_cast<const Buffer*>(first)->get_desc();
-					if (a.size != b.size || a.usage != b.usage || a.hostVisible != b.hostVisible) {
+					if (a.size != b.size || a.usage != b.usage || a.memory != b.memory) {
 						reason = AliasRejectReason::DescMismatch; break;
 					}
 				}
@@ -1851,12 +1856,12 @@ void RenderGraph::PrintGraph() {
 			std::cout << " desc=(" << FormatName(d.format) << " "
 				<< ViewTypeName(d.viewType) << " " << d.width << "x" << d.height
 				<< " depth=" << d.depth << " layers=" << d.arrayLayers
-				<< " mip=" << d.mipLevels << " samples=" << d.samples << ")";
+				<< " mip=" << d.mipLevels << " samples=" << rhi::SampleCountValue(d.samples) << ")";
 		}
 		else if (auto* buf = dynamic_cast<Buffer*>(r.get())) {
 			const BufferDesc& d = buf->get_desc();
 			std::cout << " desc=(" << d.size << "B usage=" << BufferUsageName(d.usage)
-				<< " hostVisible=" << (d.hostVisible ? "true" : "false") << ")";
+				<< " hostVisible=" << (d.memory == rhi::BufferMemory::HostVisible ? "true" : "false") << ")";
 		}
 		std::cout << "\n";
 	}
@@ -2033,7 +2038,7 @@ void RenderGraph::RealizeResource(Resource* resource) {
 		rhi::BufferCreateInfo info;
 		info.size = d.size;
 		info.usage = d.usage;
-		info.hostVisible = d.hostVisible;
+		info.memory = d.memory;
 		buf->m_rhiHandle = m_graphicDevice->CreateBuffer(info);
 		break;
 	}
@@ -2087,7 +2092,8 @@ void RenderGraph::RealizePass(Pass* pass) {
 		info.vertexBindings   = desc.pipeline.vertexBindings;
 		info.vertexAttributes = desc.pipeline.vertexAttributes;
 
-		uint32_t samples = 0;
+		rhi::SampleCount samples = rhi::SampleCount::X1;
+		bool samplesKnown = false;
 		for (const auto& att : desc.attachments) {
 			Resource* res = GetResource(*att.resourceId);
 			if (!res)
@@ -2096,9 +2102,9 @@ void RenderGraph::RealizePass(Pass* pass) {
 				HandleError(ErrorCode::ResourceTypeDescMismatch);
 			RealizeResource(res);
 			if (att.usage == Usage::ColorAttachment || att.usage == Usage::DepthStencilAttachment) {
-				const uint32_t s = static_cast<Image*>(res)->get_desc().samples;
-				if (samples == 0) samples = s == 0 ? 1 : s;
-				else if (samples != (s == 0 ? 1 : s))
+				const rhi::SampleCount s = static_cast<Image*>(res)->get_desc().samples;
+				if (!samplesKnown) { samples = s; samplesKnown = true; }
+				else if (samples != s)
 					HandleError(ErrorCode::ResolveSampleCountMismatch);
 			}
 			if (att.usage == Usage::ColorAttachment) {
@@ -2109,7 +2115,7 @@ void RenderGraph::RealizePass(Pass* pass) {
 				info.depthFormat = static_cast<Image*>(res)->get_desc().format;
 			}
 		}
-		info.samples = samples == 0 ? 1 : samples;
+		info.samples = samples;
 
 		const rhi::DescriptorSetLayout* externalSet0 =
 			desc.bindStaticHeap ? m_staticHeapLayout.get() : nullptr;
@@ -2119,14 +2125,9 @@ void RenderGraph::RealizePass(Pass* pass) {
 		if (!rp->m_rhiHandle)
 			HandleError(ErrorCode::PipelineCreationFailed);
 
-		EnsureFrameSlots(FrameSlotCount());
-		for (uint32_t slot = 0; slot < m_frameSlots.size(); ++slot) {
-			auto& slotSets = m_frameSlots[slot].passSets;
-			if (slotSets.size() < passPool.size())
-				slotSets.resize(passPool.size());
-			RealizeShaderSets(*rp->m_rhiHandle, rp->mDesc.shaderBindings, slotSets[pass->get_id()],
-				rp->m_topo, desc.bindStaticHeap ? 1u : 0u);
-		}
+		ResolveShaderBindings(*rp->m_rhiHandle, rp->mDesc.shaderBindings, rp->m_topo,
+			desc.bindStaticHeap ? 1u : 0u);
+		++m_bindingVersion;
 		break;
 	}
 	case Pass::Compute: {
@@ -2153,14 +2154,9 @@ void RenderGraph::RealizePass(Pass* pass) {
 		if (!cp->m_rhiHandle)
 			HandleError(ErrorCode::PipelineCreationFailed);
 
-		EnsureFrameSlots(FrameSlotCount());
-		for (uint32_t slot = 0; slot < m_frameSlots.size(); ++slot) {
-			auto& slotSets = m_frameSlots[slot].passSets;
-			if (slotSets.size() < passPool.size())
-				slotSets.resize(passPool.size());
-			RealizeShaderSets(*cp->m_rhiHandle, cp->mDesc.shaderBindings, slotSets[pass->get_id()],
-				cp->m_topo, cp->mDesc.bindStaticHeap ? 1u : 0u);
-		}
+		ResolveShaderBindings(*cp->m_rhiHandle, cp->mDesc.shaderBindings, cp->m_topo,
+			cp->mDesc.bindStaticHeap ? 1u : 0u);
+		++m_bindingVersion;
 		break;
 	}
 	case Pass::Host:
@@ -2585,23 +2581,10 @@ bool RenderGraph::ApplyMergeTask(const GraphMergeTask& task) {
 	return true;
 }
 
-void RenderGraph::RealizeShaderSets(rhi::Pipeline& pipeline, std::vector<ShaderBinding>& shaderBindings,
-	std::vector<std::unique_ptr<rhi::DescriptorSet>>& sets, PassTopology& topo, uint32_t firstSetIndex)
+void RenderGraph::ResolveShaderBindings(const rhi::Pipeline& pipeline, std::vector<ShaderBinding>& shaderBindings,
+	PassTopology& topo, uint32_t firstSetIndex)
 {
-	uint32_t setCount = firstSetIndex;
-	while (pipeline.SetLayout(setCount) != nullptr)
-		++setCount;
-	sets.resize(setCount);
-	for (uint32_t s = firstSetIndex; s < setCount; ++s) {
-		if (sets[s])
-			continue;
-		auto set = m_graphicDevice->AllocateDescriptorSet(*pipeline.SetLayout(s));
-		if (!set)
-			HandleError(ErrorCode::DescriptorSetAllocationFailed);
-		sets[s] = std::move(set);
-	}
-
-	for (uint32_t s = firstSetIndex; s < setCount; ++s) {
+	for (uint32_t s = firstSetIndex; pipeline.SetLayout(s) != nullptr; ++s) {
 		for (const auto& db : pipeline.SetLayout(s)->Bindings()) {
 			auto it = std::find_if(shaderBindings.begin(), shaderBindings.end(),
 				[&db](const ShaderBinding& sb) { return sb.resourceName == db.name; });
@@ -2644,7 +2627,35 @@ void RenderGraph::RealizeShaderSets(rhi::Pipeline& pipeline, std::vector<ShaderB
 				if (u.resourceId == res->get_id()) u.stages = db.stages;
 			for (auto& u : topo.writes)
 				if (u.resourceId == res->get_id()) u.stages = db.stages;
+		}
+	}
+	for (const auto& sb : shaderBindings) {
+		if (!sb.set.has_value())
+			HandleError(ErrorCode::ShaderBindingNameNotFound);
+	}
+}
 
+void RenderGraph::WriteShaderSets(const rhi::Pipeline& pipeline, const std::vector<ShaderBinding>& shaderBindings,
+	std::vector<std::unique_ptr<rhi::DescriptorSet>>& sets, uint32_t passId, uint32_t firstSetIndex)
+{
+	uint32_t setCount = firstSetIndex;
+	while (pipeline.SetLayout(setCount) != nullptr)
+		++setCount;
+	sets.resize(setCount);
+	for (uint32_t s = firstSetIndex; s < setCount; ++s) {
+		if (!sets[s]) {
+			sets[s] = m_graphicDevice->AllocateDescriptorSet(*pipeline.SetLayout(s));
+			if (!sets[s])
+				HandleError(ErrorCode::DescriptorSetAllocationFailed);
+		}
+		for (const auto& db : pipeline.SetLayout(s)->Bindings()) {
+			const auto it = std::find_if(shaderBindings.begin(), shaderBindings.end(),
+				[&db](const ShaderBinding& sb) { return sb.resourceName == db.name; });
+			if (it == shaderBindings.end())
+				HandleError(ErrorCode::ShaderVariableUnbound);
+			Resource* res = GetResource(*it->resourceId);
+			if (!res)
+				HandleError(ErrorCode::ResourceNotRegistered);
 			switch (res->get_type()) {
 			case Resource::Image: {
 				auto* img = static_cast<Image*>(res);
@@ -2655,7 +2666,7 @@ void RenderGraph::RealizeShaderSets(rhi::Pipeline& pipeline, std::vector<ShaderB
 					? AcquireSampler(*it->sampler) : nullptr;
 				rhi::ImageLayout layout = it->usage == Usage::SampledRead
 					? rhi::ImageLayout::ShaderReadOnly : rhi::ImageLayout::General;
-				auto layoutIt = m_passImageLayouts.find({ topo.id, res->get_id() });
+				auto layoutIt = m_passImageLayouts.find({ passId, res->get_id() });
 				if (layoutIt != m_passImageLayouts.end()
 					&& layoutIt->second != rhi::ImageLayout::Undefined)
 					layout = layoutIt->second;
@@ -2678,13 +2689,16 @@ void RenderGraph::RealizeShaderSets(rhi::Pipeline& pipeline, std::vector<ShaderB
 			}
 		}
 	}
-	for (const auto& sb : shaderBindings) {
-		if (!sb.set.has_value())
-			HandleError(ErrorCode::ShaderBindingNameNotFound);
-	}
 }
 
 void RenderGraph::RecordPass(rhi::CommandList& cmd, Pass* pass) {
+	if (pass == nullptr || !pass->is_active())
+		return;
+	PrepareRecording();
+	RecordPreparedPass(cmd, pass);
+}
+
+void RenderGraph::RecordPreparedPass(rhi::CommandList& cmd, Pass* pass) {
 	if (pass == nullptr || !pass->is_active())
 		return;
 	const uint32_t slot = m_currentSlot < m_frameSlots.size() ? m_currentSlot : 0;
@@ -3665,7 +3679,7 @@ void RenderGraph::ReportAccessRangeMismatches() const {
 
 void RenderGraph::CompileBarriers() {
 	CompileBarriersSubresource();
-	RefreshAllSlotDescriptorSets();
+	++m_planVersion;
 }
 
 void RenderGraph::CompileBarriersSubresource() {
@@ -4412,6 +4426,11 @@ static void ResolveBarrierBatch(const RenderGraph::BarrierBatch& src,
 void RenderGraph::RecordBatch(rhi::CommandList& cmd, uint32_t batchIndex) {
 	if (batchIndex >= m_plan.batches.size())
 		return;
+	PrepareRecording();
+	RecordPreparedBatch(cmd, batchIndex);
+}
+
+void RenderGraph::RecordPreparedBatch(rhi::CommandList& cmd, uint32_t batchIndex) {
 	const QueueBatch& batch = m_plan.batches[batchIndex];
 	std::vector<rhi::ImageBarrier> images;
 	std::vector<rhi::BufferBarrier> buffers;
@@ -4435,7 +4454,7 @@ void RenderGraph::RecordBatch(rhi::CommandList& cmd, uint32_t batchIndex) {
 		auto it = m_barriers.find(passId);
 		if (it != m_barriers.end())
 			emit(it->second);
-		RecordPass(cmd, pass);
+		RecordPreparedPass(cmd, pass);
 	}
 	emit(batch.releases);
 }
@@ -4445,6 +4464,7 @@ void RenderGraph::SubmitGraph(const FrameSync& sync) {
 		return;
 
 	WaitHostPasses();
+	PrepareRecording();
 
 	uint32_t presentBatch = static_cast<uint32_t>(-1);
 	if (sync.acquireWait != nullptr || sync.presentReady != nullptr) {
@@ -4476,8 +4496,7 @@ void RenderGraph::SubmitGraph(const FrameSync& sync) {
 		++m_hostSemaphoreValue;
 
 	const bool timelineSync = m_graphicDevice->QueueTimeline(rhi::QueueClass::Graphics) != nullptr;
-	const uint32_t submitSlot = m_currentSlot < m_frameSlots.size() ? m_currentSlot : 0;
-	FrameSlotState& slotState = m_frameSlots[submitSlot];
+	FrameSlotState& slotState = m_frameSlots[m_currentSlot];
 	if (!timelineSync) {
 		while (slotState.crossQueueSemaphores.size() < m_plan.syncPoints.size())
 			slotState.crossQueueSemaphores.push_back(m_graphicDevice->CreateSemaphore());
@@ -4496,7 +4515,7 @@ void RenderGraph::SubmitGraph(const FrameSync& sync) {
 		}
 
 		rhi::CommandList cmd = m_graphicDevice->BeginCommandList(batch.queue);
-		RecordBatch(cmd, b);
+		RecordPreparedBatch(cmd, b);
 
 		if (!m_hostSemaphoresReady && !m_hostPassOrder.empty())
 			RunHostPassesInline(b);
@@ -4579,6 +4598,17 @@ void RenderGraph::RetargetBorrowedImage(const std::string& name, const rhi::Imag
 	if (img->mExternal == external)
 		return;
 
+	if (res->get_topology().crossFrame || std::any_of(resourcePool.begin(), resourcePool.end(),
+		[&](const auto& node) {
+			if (!node || node->get_type() != Resource::Image || !node->get_topology().crossFrame)
+				return false;
+			const auto* backing = static_cast<const Image*>(node.get())->get_rhi();
+			return backing != nullptr && (backing == img->get_rhi() || backing == external);
+		})) {
+		std::cerr << "RenderGraph: RetargetBorrowedImage 不支持更换跨帧 backing: " << name << std::endl;
+		return;
+	}
+
 	const rhi::ImageCreateInfo& d = external->Desc();
 	rhi::ImageSubresourceRange viewRange{ img->get_view(), 1, 1 };
 	rhi::ImageSubresourceRange barrierRange = img->get_barrier_range();
@@ -4591,6 +4621,7 @@ void RenderGraph::RetargetBorrowedImage(const std::string& name, const rhi::Imag
 	}
 
 	img->mExternal = external;
+	++m_bindingVersion;
 	img->mDesc.width = d.width;
 	img->mDesc.height = d.height;
 	img->mDesc.depth = d.depth;
@@ -4615,17 +4646,29 @@ void RenderGraph::RetargetBorrowedBuffer(const std::string& name, const rhi::Buf
 	if (buf->mExternal == external)
 		return;
 
+	if (res->get_topology().crossFrame || std::any_of(resourcePool.begin(), resourcePool.end(),
+		[&](const auto& node) {
+			if (!node || node->get_type() != Resource::Buffer || !node->get_topology().crossFrame)
+				return false;
+			const auto* backing = static_cast<const Buffer*>(node.get())->get_rhi();
+			return backing != nullptr && (backing == buf->get_rhi() || backing == external);
+		})) {
+		std::cerr << "RenderGraph: RetargetBorrowedBuffer 不支持更换跨帧 backing: " << name << std::endl;
+		return;
+	}
+
 	const rhi::BufferCreateInfo& d = external->Desc();
 	const BufferDesc& od = buf->get_desc();
-	if (od.size != d.size || od.usage != d.usage || od.hostVisible != d.hostVisible) {
+	if (od.size != d.size || od.usage != d.usage || od.memory != d.memory) {
 		std::cerr << "RenderGraph: RetargetBorrowedBuffer \"" << name
 			<< "\" 的描述与候选不一致，已拒绝换绑" << std::endl;
 		return;
 	}
 	buf->mExternal = external;
+	++m_bindingVersion;
 	buf->mDesc.size = d.size;
 	buf->mDesc.usage = d.usage;
-	buf->mDesc.hostVisible = d.hostVisible;
+	buf->mDesc.memory = d.memory;
 }
 
 void RenderGraph::RealizeAllResources() {
@@ -4641,8 +4684,6 @@ void RenderGraph::RealizeAllPasses() {
 void RenderGraph::RealizeAll() {
 	ResolveAliasGroups();
 	EnsureFrameSlots(FrameSlotCount());
-	for (auto& slot : m_frameSlots)
-		slot.passSets.resize(passPool.size());
 	RealizeAllResources();
 	ApplyMuxSelection(0);
 	RealizeAllPasses();

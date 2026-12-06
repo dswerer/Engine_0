@@ -10,6 +10,7 @@ add_executable(Deferred
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../AssetPack.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../ContentResolver.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../AssetLoader.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/../../ImageUpload.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../StbImageImpl.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../../ShaderLibrary.cpp")
 

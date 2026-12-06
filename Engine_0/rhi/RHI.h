@@ -90,7 +90,7 @@ namespace dEngine::rhi {
 
 		VkBuffer                NativeHandle() const;
 		const BufferCreateInfo& Desc() const;
-		void*                   Map();        // 仅 hostVisible 可用，持久映射，不提供 Unmap
+		void*                   Map();        // 仅 HostVisible 缓冲可用，持久映射，不提供 Unmap
 		const void*             Map() const;  // 只读映射指针：写操作须用非 const 句柄
 
 		// 非一致内存显式可见性：主机写后须 Flush，GPU 写后主机读前须 Invalidate。
@@ -407,6 +407,7 @@ namespace dEngine::rhi {
 		std::vector<VkFence>                m_fencePool;
 		std::vector<PendingSubmit>          m_pending;
 		VkQueryPool                         m_timestampPool = VK_NULL_HANDLE;
+		uint64_t                            m_recycleGeneration = 0;
 	};
 
 #pragma endregion
@@ -561,6 +562,10 @@ namespace dEngine::rhi {
 		// 帧槽数固定于创建期；WaitForFrame 只等待当前槽，不要每帧调用。
 		uint32_t FramesInFlight() const { return static_cast<uint32_t>(m_frameSlots.size()); }
 		uint32_t CurrentFrameSlot() const { return m_currentFrameSlot; }
+		// Changes only once the current slot's commands have been retired.
+		uint64_t CurrentFrameSlotGeneration() const {
+			return m_frameSlots.empty() ? 0 : m_frameSlots[m_currentFrameSlot]->m_recycleGeneration;
+		}
 		uint32_t BeginFrame();     // 开始一帧：回收复用槽并轮转，返回本帧槽索引
 		void     WaitAllFrames();  // 等待所有槽的在飞提交（收尾/回读前用）
 

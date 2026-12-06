@@ -313,21 +313,55 @@ namespace dEngine::rhi {
 		return static_cast<BufferUsage>(static_cast<uint32_t>(a) | static_cast<uint32_t>(b));
 	}
 
+	// 多重采样数：显式白名单取代裸 uint32_t；X1 表示不采样。
+	enum class SampleCount : uint8_t { X1 = 1, X2 = 2, X4 = 4, X8 = 8, X16 = 16 };
+
+	inline constexpr uint32_t SampleCountValue(SampleCount samples) {
+		return static_cast<uint32_t>(samples);
+	}
+
+	inline constexpr bool IsValidSampleCount(SampleCount samples) {
+		switch (samples) {
+		case SampleCount::X1:
+		case SampleCount::X2:
+		case SampleCount::X4:
+		case SampleCount::X8:
+		case SampleCount::X16:
+			return true;
+		}
+		return false;
+	}
+
+	// 由整数值还原（文档/外部输入用）；1/2/4/8/16 以外的值返回 false。
+	inline constexpr bool TrySampleCount(uint32_t value, SampleCount& out) {
+		switch (value) {
+		case 1:  out = SampleCount::X1;  return true;
+		case 2:  out = SampleCount::X2;  return true;
+		case 4:  out = SampleCount::X4;  return true;
+		case 8:  out = SampleCount::X8;  return true;
+		case 16: out = SampleCount::X16; return true;
+		}
+		return false;
+	}
+
 	struct ImageCreateInfo {
 		uint32_t     width = 0, height = 0;
 		uint32_t     depth = 1;        // 仅 3D 有效
 		uint32_t     arrayLayers = 1;
 		uint32_t     mipLevels = 1;
-		uint32_t     samples = 1;
+		SampleCount  samples = SampleCount::X1;
 		ImageFormat  format = ImageFormat::None;
 		ImageViewType viewType = ImageViewType::Dim2D;
 		ImageUsage   usage = ImageUsage::None; // 显式；将来由图按全图访问并集回填
 	};
 
+	// 缓冲的内存驻留方式（取代 bool hostVisible）：DeviceLocal 走 VMA AUTO，HostVisible 追加顺序写 + 持久映射。
+	enum class BufferMemory : uint8_t { DeviceLocal, HostVisible };
+
 	struct BufferCreateInfo {
-		uint64_t    size = 0;
-		BufferUsage usage = BufferUsage::None;
-		bool        hostVisible = false;  // 决定 VMA 内存类型
+		uint64_t     size = 0;
+		BufferUsage  usage = BufferUsage::None;
+		BufferMemory memory = BufferMemory::DeviceLocal;
 	};
 
 #pragma endregion
@@ -418,6 +452,9 @@ namespace dEngine::rhi {
 	// 反射产出的资源类别（亦可手工声明时使用）
 	enum class ResourceType { SampledImage, StorageImage, UniformBuffer, StorageBuffer };
 
+	// storage 资源的 shader 访问方式（取代 bool nonWritable）：ReadOnly 对应 SPIR-V 的 NonWritable
+	enum class ResourceAccess : uint8_t { ReadWrite, ReadOnly };
+
 	// 单条描述符声明：反射产出；图层按「变量名 == 资源名」对账。
 	struct DescriptorBinding {
 		std::string  name;
@@ -427,8 +464,8 @@ namespace dEngine::rhi {
 		uint32_t     arrayCount = 1;
 		// 反射累积的 stage 并集：barrier 据此把资源同步到真正访问它的阶段
 		ShaderStageMask stages = ShaderStageMask::None;
-		// shader 是否对该 storage 资源声明了 readonly（NonWritable）
-		bool nonWritable = false;
+		// shader 对该 storage 资源的访问方式（readonly 声明即 ReadOnly）
+		ResourceAccess access = ResourceAccess::ReadWrite;
 	};
 
 	// 图元拓扑（PatchList 仅用于细分管线）
@@ -437,11 +474,14 @@ namespace dEngine::rhi {
 	// 顶点属性格式（第一版最小集：按 float 分量数；整型/归一化格式后续补）
 	enum class VertexFormat { Float, Float2, Float3, Float4 };
 
+	// 顶点流步进方式（取代 bool perInstance）
+	enum class VertexInputRate : uint8_t { PerVertex, PerInstance };
+
 	// 顶点缓冲绑定（VkVertexInputBindingDescription 的无后端词表版）：binding 序号由 pass 侧的流序号对应
 	struct VertexInputBinding {
-		uint32_t binding = 0;
-		uint32_t stride = 0;
-		bool     perInstance = false;
+		uint32_t        binding = 0;
+		uint32_t        stride = 0;
+		VertexInputRate rate = VertexInputRate::PerVertex;
 	};
 
 	// 顶点属性（VkVertexInputAttributeDescription 的无后端词表版）
@@ -460,7 +500,7 @@ namespace dEngine::rhi {
 		std::array<ImageFormat, kMaxColorAttachments> colorFormats {};
 		uint32_t    colorAttachmentCount = 0;
 		ImageFormat depthFormat = ImageFormat::None;   // None = 无深度
-		uint32_t    samples = 1;                       // 采样数：须与 pass 的所有附件一致（MSAA 来自颜色附件）
+		SampleCount samples = SampleCount::X1;         // 采样数：须与 pass 的所有附件一致（MSAA 来自颜色附件）
 
 		// 固定功能（第一版最小集）
 		PrimitiveTopology topology = PrimitiveTopology::TriangleList;

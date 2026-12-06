@@ -32,7 +32,7 @@ int main()
 		BufferDesc mergeBufDesc;
 		mergeBufDesc.size = 256;
 		mergeBufDesc.usage = BufferUsage::Storage;
-		mergeBufDesc.hostVisible = true;
+		mergeBufDesc.memory = rhi::BufferMemory::HostVisible;
 
 		RenderGraph mergeBase;
 		mergeBase.RegisterResource("Data", {}, "WriteData", Resource::Buffer, mergeBufDesc);
@@ -110,7 +110,7 @@ int main()
 		BufferDesc dataDesc;
 		dataDesc.size = 256;
 		dataDesc.usage = BufferUsage::Storage;
-		dataDesc.hostVisible = true;
+		dataDesc.memory = rhi::BufferMemory::HostVisible;
 
 		RenderGraphBuilder b1;
 		b1.DeclareBufferResource("Data", dataDesc);
@@ -271,7 +271,7 @@ int main()
 		BufferDesc dataDesc;
 		dataDesc.size = 256;
 		dataDesc.usage = BufferUsage::Storage;
-		dataDesc.hostVisible = true;
+		dataDesc.memory = rhi::BufferMemory::HostVisible;
 
 		ComputePassDesc readDesc;
 		readDesc.shader = { rhi::ShaderStage::Compute, "" };
@@ -338,7 +338,7 @@ int main()
 		BufferDesc ioBuf;
 		ioBuf.size = 64;
 		ioBuf.usage = BufferUsage::Storage;
-		ioBuf.hostVisible = true;
+		ioBuf.memory = rhi::BufferMemory::HostVisible;
 
 		RenderGraphBuilder io;
 		io.DeclareBufferResource("A", ioBuf);
@@ -365,7 +365,7 @@ int main()
 		BufferDesc bufDesc;
 		bufDesc.size = 128;
 		bufDesc.usage = BufferUsage::Storage;
-		bufDesc.hostVisible = true;
+		bufDesc.memory = rhi::BufferMemory::HostVisible;
 
 		RenderGraphBuilder ma;
 		ma.DeclareBufferResource("Data", bufDesc);
@@ -430,7 +430,7 @@ int main()
 		BufferDesc bufDesc;
 		bufDesc.size = 128;
 		bufDesc.usage = BufferUsage::Storage;
-		bufDesc.hostVisible = true;
+		bufDesc.memory = rhi::BufferMemory::HostVisible;
 
 		ComputePassDesc readDesc;
 		readDesc.shader = { rhi::ShaderStage::Compute, "" };
@@ -465,7 +465,7 @@ int main()
 		BufferDesc bufDesc;
 		bufDesc.size = 128;
 		bufDesc.usage = BufferUsage::Storage;
-		bufDesc.hostVisible = true;
+		bufDesc.memory = rhi::BufferMemory::HostVisible;
 
 		RenderGraphBuilder b;
 		b.DeclareBufferResource("Src", bufDesc);
@@ -569,7 +569,7 @@ int main()
 		BufferDesc bufDesc;
 		bufDesc.size = 128;
 		bufDesc.usage = BufferUsage::Storage;
-		bufDesc.hostVisible = true;
+		bufDesc.memory = rhi::BufferMemory::HostVisible;
 
 		RenderGraphBuilder mod;
 		mod.DeclareBufferResource("Src", bufDesc);
@@ -686,7 +686,7 @@ int main()
 		BufferDesc bufDesc;
 		bufDesc.size = 128;
 		bufDesc.usage = BufferUsage::Storage;
-		bufDesc.hostVisible = true;
+		bufDesc.memory = rhi::BufferMemory::HostVisible;
 
 		// 假句柄：Compile/Initialize/Instantiate/Lower 均不解引用
 		const rhi::Buffer* const envHandle =
@@ -849,7 +849,7 @@ int main()
 		BufferDesc bufDesc;
 		bufDesc.size = 128;
 		bufDesc.usage = BufferUsage::Storage;
-		bufDesc.hostVisible = true;
+		bufDesc.memory = rhi::BufferMemory::HostVisible;
 
 		const rhi::Buffer* const envHandle =
 			reinterpret_cast<const rhi::Buffer*>(static_cast<uintptr_t>(0x1000));
@@ -960,7 +960,7 @@ int main()
 		BufferDesc bufDesc;
 		bufDesc.size = 128;
 		bufDesc.usage = BufferUsage::Storage;
-		bufDesc.hostVisible = true;
+		bufDesc.memory = rhi::BufferMemory::HostVisible;
 
 		RenderGraphBuilder mod;
 		mod.DeclareBufferResource("Src", bufDesc);
@@ -1025,7 +1025,7 @@ int main()
 		BufferDesc bufDesc;
 		bufDesc.size = 128;
 		bufDesc.usage = BufferUsage::Storage;
-		bufDesc.hostVisible = true;
+		bufDesc.memory = rhi::BufferMemory::HostVisible;
 
 		RenderGraphBuilder mod;
 		mod.DeclareBufferResource("Src", bufDesc);
@@ -1122,7 +1122,7 @@ int main()
 		BufferDesc bufDesc;
 		bufDesc.size = 128;
 		bufDesc.usage = BufferUsage::Storage;
-		bufDesc.hostVisible = true;
+		bufDesc.memory = rhi::BufferMemory::HostVisible;
 
 		RenderGraphBuilder inner;
 		inner.DeclareBufferResource("Src", bufDesc);
@@ -1224,7 +1224,7 @@ int main()
 		BufferDesc docParams;
 		docParams.size = 512;
 		docParams.usage = BufferUsage::Uniform | BufferUsage::TransferDst;
-		docParams.hostVisible = true;
+		docParams.memory = rhi::BufferMemory::HostVisible;
 		docParams.crossFrame = true;
 		docBuilder.DeclareBufferResource("Params", docParams);
 
@@ -1709,7 +1709,7 @@ int main()
 			BufferDesc dstDesc;
 			dstDesc.size = 256;
 			dstDesc.usage = BufferUsage::Storage;
-			dstDesc.hostVisible = true;
+			dstDesc.memory = rhi::BufferMemory::HostVisible;
 			moduleBuilder.DeclareBufferResource("Dst", dstDesc);
 			moduleBuilder.DeclareImageResource("Env", "skyview");
 
@@ -1996,7 +1996,7 @@ int main()
 		rhi::BufferCreateInfo bufferInfo;
 		bufferInfo.size = 4096;
 		bufferInfo.usage = rhi::BufferUsage::Uniform;
-		bufferInfo.hostVisible = true;
+		bufferInfo.memory = rhi::BufferMemory::HostVisible;
 		if (auto buffer = device->CreateBuffer(bufferInfo)) {
 			if (void* mapped = buffer->Map()) {
 				*static_cast<uint32_t*>(mapped) = 0x2A;
@@ -2098,7 +2098,7 @@ int main()
 				rhi::BufferCreateInfo patchInfo;
 				patchInfo.size = sizeof(patchVerts);
 				patchInfo.usage = rhi::BufferUsage::Vertex;
-				patchInfo.hostVisible = true;
+				patchInfo.memory = rhi::BufferMemory::HostVisible;
 				auto patchVB = device->CreateBuffer(patchInfo);
 				if (patchVB)
 					std::memcpy(patchVB->Map(), patchVerts, sizeof(patchVerts));
@@ -2165,7 +2165,7 @@ int main()
 					BufferDesc tessPixelsDesc;
 					tessPixelsDesc.size = 64 * 64 * 4;
 					tessPixelsDesc.usage = BufferUsage::TransferDst;
-					tessPixelsDesc.hostVisible = true;
+					tessPixelsDesc.memory = rhi::BufferMemory::HostVisible;
 					tessRead.RegisterResource("Pixels", {}, "Back", Resource::Buffer, tessPixelsDesc);
 					tessRead.ProcessRegister();
 					tessRead.GenerateSubmitSequence();
@@ -2254,7 +2254,7 @@ int main()
 				BufferDesc pixelsDesc;
 				pixelsDesc.size = 64 * 64 * 4;
 				pixelsDesc.usage = rhi::BufferUsage::TransferDst;
-				pixelsDesc.hostVisible = true;
+				pixelsDesc.memory = rhi::BufferMemory::HostVisible;
 				pcRead.RegisterResource("Pixels", {}, "Back", Resource::Buffer, pixelsDesc);
 				pcRead.ProcessRegister();
 				pcRead.GenerateSubmitSequence();
@@ -2314,7 +2314,7 @@ int main()
 		rhi::BufferCreateInfo uboInfo;
 		uboInfo.size = 256;
 		uboInfo.usage = rhi::BufferUsage::Uniform;
-		uboInfo.hostVisible = true;
+		uboInfo.memory = rhi::BufferMemory::HostVisible;
 		if (auto ubo = device->CreateBuffer(uboInfo)) {
 			rhi::GraphicsPipelineDesc psoB;
 			psoB.shaders = {
@@ -2448,7 +2448,7 @@ int main()
 				BufferDesc paramDesc;
 				paramDesc.size = 256;
 				paramDesc.usage = rhi::BufferUsage::Uniform;
-				paramDesc.hostVisible = true;
+				paramDesc.memory = rhi::BufferMemory::HostVisible;
 				computeGraph.RegisterResource("Params", { "GraphBlur" }, "", Resource::Buffer, paramDesc);
 
 				computeGraph.ProcessRegister();
@@ -2466,6 +2466,8 @@ int main()
 				rhi::CommandList graphCmd = device->BeginCommandList();
 
 				computeGraph.RecordGraph(graphCmd);
+				// Recompiling must leave descriptor sets referenced by graphCmd intact.
+				computeGraph.CompileBarriers();
 
 				rhi::ImageBarrier outToRead;
 				outToRead.image = graphOut.get();
@@ -2510,7 +2512,7 @@ int main()
 				BufferDesc uboNode;
 				uboNode.size = 256;
 				uboNode.usage = rhi::BufferUsage::Uniform;
-				uboNode.hostVisible = true;
+				uboNode.memory = rhi::BufferMemory::HostVisible;
 				uboGraph.RegisterResource("ubo", { "Tint" }, "", Resource::Buffer, uboNode);
 
 				ImageDesc outNode;
@@ -2533,7 +2535,7 @@ int main()
 				rhi::BufferCreateInfo vbInfo;
 				vbInfo.size = sizeof(vertices);
 				vbInfo.usage = rhi::BufferUsage::Vertex;
-				vbInfo.hostVisible = true;
+				vbInfo.memory = rhi::BufferMemory::HostVisible;
 				auto vb = device->CreateBuffer(vbInfo);
 				if (vb) std::memcpy(vb->Map(), vertices, sizeof(vertices));
 
@@ -2541,7 +2543,7 @@ int main()
 				rhi::BufferCreateInfo ibInfo;
 				ibInfo.size = sizeof(indices);
 				ibInfo.usage = rhi::BufferUsage::Index;
-				ibInfo.hostVisible = true;
+				ibInfo.memory = rhi::BufferMemory::HostVisible;
 				auto ib = device->CreateBuffer(ibInfo);
 				if (ib) std::memcpy(ib->Map(), indices, sizeof(indices));
 
@@ -2551,7 +2553,7 @@ int main()
 				rhi::BufferCreateInfo argsInfo;
 				argsInfo.size = sizeof(drawCmd);
 				argsInfo.usage = rhi::BufferUsage::Indirect;
-				argsInfo.hostVisible = true;
+				argsInfo.memory = rhi::BufferMemory::HostVisible;
 				auto args = device->CreateBuffer(argsInfo);
 				if (args) std::memcpy(args->Map(), &drawCmd, sizeof(drawCmd));
 
@@ -2648,7 +2650,7 @@ int main()
 						BufferDesc pixelsDesc;
 						pixelsDesc.size = 64 * 64 * 4;
 						pixelsDesc.usage = BufferUsage::TransferDst;
-						pixelsDesc.hostVisible = true;
+						pixelsDesc.memory = rhi::BufferMemory::HostVisible;
 						readbackGraph.RegisterResource("Pixels", { "Consume" }, "Back", Resource::Buffer, pixelsDesc);
 
 						readbackGraph.ProcessRegister();
@@ -2695,9 +2697,9 @@ int main()
 				ImageDesc msaaDesc;
 				msaaDesc.width = 64; msaaDesc.height = 64;
 				msaaDesc.format = ImageFormat::RGBA8;
-				msaaDesc.samples = 4;
+				msaaDesc.samples = rhi::SampleCount::X4;
 				ImageDesc resolveDesc = msaaDesc;
-				resolveDesc.samples = 1;
+				resolveDesc.samples = rhi::SampleCount::X1;
 
 				RenderPassDesc fillDesc;
 				{
@@ -2726,7 +2728,7 @@ int main()
 				BufferDesc pixelsDesc;
 				pixelsDesc.size = 64 * 64 * 4;
 				pixelsDesc.usage = BufferUsage::TransferDst;
-				pixelsDesc.hostVisible = true;
+				pixelsDesc.memory = rhi::BufferMemory::HostVisible;
 
 				msaaGraph.RegisterPass("Fill",    {},             { "MsaaColor", "Resolved" }, Pass::Render, fillDesc);
 				msaaGraph.RegisterPass("Back",    { "Resolved" }, { "Pixels" }, Pass::Transfer, msaaBackDesc, {}, rhi::QueueClass::Transfer);
@@ -2826,7 +2828,7 @@ int main()
 					BufferDesc stagingDesc;
 					stagingDesc.size = stagingBytes;
 					stagingDesc.usage = BufferUsage::TransferSrc;
-					stagingDesc.hostVisible = true;
+					stagingDesc.memory = rhi::BufferMemory::HostVisible;
 					texGraph.RegisterResource("Staging", { "Upload", "VerifyHost" }, "UploadHost", Resource::Buffer, stagingDesc);
 
 					ImageDesc texNodeDesc;
@@ -2904,11 +2906,11 @@ int main()
 				BufferDesc srcDesc;
 				srcDesc.size = mip0Bytes + mip1Bytes;
 				srcDesc.usage = BufferUsage::TransferSrc;
-				srcDesc.hostVisible = true;
+				srcDesc.memory = rhi::BufferMemory::HostVisible;
 				BufferDesc dstDesc;
 				dstDesc.size = mip0Bytes + mip1Bytes;
 				dstDesc.usage = BufferUsage::TransferDst;
-				dstDesc.hostVisible = true;
+				dstDesc.memory = rhi::BufferMemory::HostVisible;
 
 				ImageDesc texDesc;
 				texDesc.width = 64; texDesc.height = 64;
@@ -2922,7 +2924,7 @@ int main()
 				BufferDesc clearBufDesc;
 				clearBufDesc.size = 8 * 8 * 4;
 				clearBufDesc.usage = BufferUsage::TransferDst;
-				clearBufDesc.hostVisible = true;
+				clearBufDesc.memory = rhi::BufferMemory::HostVisible;
 
 				regionGraph.RegisterResource("Src", { "Upload" }, "", Resource::Buffer, srcDesc);
 				regionGraph.RegisterResource("Dst", {}, "Read", Resource::Buffer, dstDesc);
@@ -3036,7 +3038,7 @@ int main()
 				BufferDesc outDesc;
 				outDesc.size = 32 * 32 * 4;
 				outDesc.usage = BufferUsage::TransferDst;
-				outDesc.hostVisible = true;
+				outDesc.memory = rhi::BufferMemory::HostVisible;
 
 				mipClearGraph.RegisterResource("MipClear", { "ReadMip1" }, "ClearMip1",
 					Resource::Image, mipDesc);
@@ -3096,7 +3098,7 @@ int main()
 				BufferDesc srcDesc;
 				srcDesc.size = 32 * 32 * 4;
 				srcDesc.usage = BufferUsage::TransferSrc;
-				srcDesc.hostVisible = true;
+				srcDesc.memory = rhi::BufferMemory::HostVisible;
 
 				hostMipGraph.RegisterResource("SrcMip", { "UploadMip" }, "",
 					Resource::Buffer, srcDesc);
@@ -3172,11 +3174,11 @@ int main()
 				BufferDesc layerSrcDesc;
 				layerSrcDesc.size = 16 * 16 * 4;
 				layerSrcDesc.usage = BufferUsage::TransferSrc;
-				layerSrcDesc.hostVisible = true;
+				layerSrcDesc.memory = rhi::BufferMemory::HostVisible;
 				BufferDesc layerDstDesc;
 				layerDstDesc.size = 16 * 16 * 4;
 				layerDstDesc.usage = BufferUsage::TransferDst;
-				layerDstDesc.hostVisible = true;
+				layerDstDesc.memory = rhi::BufferMemory::HostVisible;
 
 				layerGraph.RegisterResource("LayerSrc", { "UploadLayer" }, "",
 					Resource::Buffer, layerSrcDesc);
@@ -3356,7 +3358,7 @@ int main()
 							BufferDesc pixelsDesc;
 							pixelsDesc.size = 64 * 64 * 4;
 							pixelsDesc.usage = BufferUsage::TransferDst;
-							pixelsDesc.hostVisible = true;
+							pixelsDesc.memory = rhi::BufferMemory::HostVisible;
 							readbackGraph.RegisterResource("Pixels", { "Consume" }, "Back", Resource::Buffer, pixelsDesc);
 
 							readbackGraph.ProcessRegister();
@@ -3851,7 +3853,7 @@ int main()
 					BufferDesc storePixelsDesc;
 					storePixelsDesc.size = 64 * 64 * 8;
 					storePixelsDesc.usage = BufferUsage::TransferDst;
-					storePixelsDesc.hostVisible = true;
+					storePixelsDesc.memory = rhi::BufferMemory::HostVisible;
 					storageMuxGraph.RegisterResource("StorePixels", {}, "ReadStore",
 						Resource::Buffer, storePixelsDesc);
 
@@ -3983,7 +3985,7 @@ int main()
 					BufferDesc attachPixelsDesc;
 					attachPixelsDesc.size = 64 * 64 * 4;
 					attachPixelsDesc.usage = BufferUsage::TransferDst;
-					attachPixelsDesc.hostVisible = true;
+					attachPixelsDesc.memory = rhi::BufferMemory::HostVisible;
 					attachMuxGraph.RegisterResource("AttachPixels", {}, "ReadAttach",
 						Resource::Buffer, attachPixelsDesc);
 
@@ -4055,7 +4057,7 @@ int main()
 				rhi::BufferCreateInfo uboInfo;
 				uboInfo.size = 256;
 				uboInfo.usage = rhi::BufferUsage::Uniform;
-				uboInfo.hostVisible = true;
+				uboInfo.memory = rhi::BufferMemory::HostVisible;
 				auto uboA = device->CreateBuffer(uboInfo);
 				auto uboB = device->CreateBuffer(uboInfo);
 				if (uboA && uboB) {
@@ -4071,7 +4073,7 @@ int main()
 				BufferDesc uboDesc;
 				uboDesc.size = 256;
 				uboDesc.usage = rhi::BufferUsage::Uniform;
-				uboDesc.hostVisible = true;
+				uboDesc.memory = rhi::BufferMemory::HostVisible;
 				bufferMuxGraph.RegisterMuxOutput("ubo", { "Tint" }, "SelectUbo", uboDesc);
 				bufferMuxGraph.RegisterResource("UboA", { "SelectUbo" }, "", uboA.get());
 				bufferMuxGraph.RegisterResource("UboB", { "SelectUbo" }, "", uboB.get());
@@ -4170,7 +4172,7 @@ int main()
 				BufferDesc ownedUboDesc;
 				ownedUboDesc.size = 256;
 				ownedUboDesc.usage = rhi::BufferUsage::Uniform;
-				ownedUboDesc.hostVisible = true;
+				ownedUboDesc.memory = rhi::BufferMemory::HostVisible;
 
 				ownedUboGraph.RegisterMuxOutput("ubo", { "TintOwned" }, "SelectOwned", ownedUboDesc);
 				ownedUboGraph.RegisterResource("UboOwnedA", { "SelectOwned" }, "FillA",
@@ -4284,7 +4286,7 @@ int main()
 				BufferDesc dataDesc;
 				dataDesc.size = 4;
 				dataDesc.usage = BufferUsage::Storage;
-				dataDesc.hostVisible = true;
+				dataDesc.memory = rhi::BufferMemory::HostVisible;
 
 				RenderGraph liveGraph(device.get(), &shaders);
 				liveGraph.RegisterPass("Writer", {}, { "Data" }, Pass::Compute, emptyCompute);
@@ -4325,7 +4327,7 @@ int main()
 				rhi::BufferCreateInfo mfBufferInfo;
 				mfBufferInfo.size = mfBytes;
 				mfBufferInfo.usage = rhi::BufferUsage::TransferDst;
-				mfBufferInfo.hostVisible = true;
+				mfBufferInfo.memory = rhi::BufferMemory::HostVisible;
 				auto mfReadA = device->CreateBuffer(mfBufferInfo);
 				auto mfReadB = device->CreateBuffer(mfBufferInfo);
 
@@ -4457,7 +4459,7 @@ int main()
 				BufferDesc argsDesc;
 				argsDesc.size = 3 * sizeof(uint32_t);
 				argsDesc.usage = BufferUsage::Indirect;
-				argsDesc.hostVisible = true;
+				argsDesc.memory = rhi::BufferMemory::HostVisible;
 				featureGraph.RegisterResource("Args", { "Blur" }, "FillHost", Resource::Buffer, argsDesc);
 
 				featureGraph.ProcessRegister();
@@ -4522,7 +4524,7 @@ int main()
 				BufferDesc aliasSrcDesc;
 				aliasSrcDesc.size = 16;
 				aliasSrcDesc.usage = rhi::BufferUsage::TransferSrc;
-				aliasSrcDesc.hostVisible = true;
+				aliasSrcDesc.memory = rhi::BufferMemory::HostVisible;
 
 				ImageDesc aliasImageDesc;
 				aliasImageDesc.width = 64; aliasImageDesc.height = 64;
@@ -4569,7 +4571,7 @@ int main()
 				BufferDesc srcDesc;
 				srcDesc.size = 16;
 				srcDesc.usage = rhi::BufferUsage::TransferSrc;
-				srcDesc.hostVisible = true;
+				srcDesc.memory = rhi::BufferMemory::HostVisible;
 
 				ImageDesc imageDesc;
 				imageDesc.width = 64; imageDesc.height = 64;
@@ -4616,12 +4618,12 @@ int main()
 				BufferDesc muxAliasSrcDesc;
 				muxAliasSrcDesc.size = 16;
 				muxAliasSrcDesc.usage = rhi::BufferUsage::TransferSrc;
-				muxAliasSrcDesc.hostVisible = true;
+				muxAliasSrcDesc.memory = rhi::BufferMemory::HostVisible;
 
 				BufferDesc muxAliasDstDesc;
 				muxAliasDstDesc.size = 16;
 				muxAliasDstDesc.usage = rhi::BufferUsage::TransferDst;
-				muxAliasDstDesc.hostVisible = true;
+				muxAliasDstDesc.memory = rhi::BufferMemory::HostVisible;
 
 				ImageDesc muxAliasImageDesc;
 				muxAliasImageDesc.width = 64; muxAliasImageDesc.height = 64;
@@ -4695,7 +4697,7 @@ int main()
 				BufferDesc skipSrcDesc;
 				skipSrcDesc.size = 16;
 				skipSrcDesc.usage = rhi::BufferUsage::TransferSrc;
-				skipSrcDesc.hostVisible = true;
+				skipSrcDesc.memory = rhi::BufferMemory::HostVisible;
 
 				ImageDesc skipImageDesc;
 				skipImageDesc.width = 64; skipImageDesc.height = 64;
@@ -4753,7 +4755,7 @@ int main()
 				BufferDesc counterDesc;
 				counterDesc.size = 256 * sizeof(uint32_t);
 				counterDesc.usage = rhi::BufferUsage::Storage | rhi::BufferUsage::TransferSrc;
-				counterDesc.hostVisible = true;
+				counterDesc.memory = rhi::BufferMemory::HostVisible;
 				rmwGraph.RegisterResource("Counter", { "Read" }, "RMW", Resource::Buffer, counterDesc);
 
 				rmwGraph.RegisterPass("Init", {}, { "Counter" }, Pass::Host, HostPassDesc{});
@@ -4804,7 +4806,7 @@ int main()
 				BufferDesc counterDesc;
 				counterDesc.size = 256 * sizeof(uint32_t);
 				counterDesc.usage = rhi::BufferUsage::Storage | rhi::BufferUsage::TransferSrc;
-				counterDesc.hostVisible = true;
+				counterDesc.memory = rhi::BufferMemory::HostVisible;
 				rmwBuilder.DeclareBufferResource("Counter", counterDesc);
 
 				rmwBuilder.DeclarePass("Init", {}, { "Counter" }, Pass::Host, HostPassDesc{});
@@ -4864,7 +4866,7 @@ int main()
 				BufferDesc srcDesc;
 				srcDesc.size = 16;
 				srcDesc.usage = rhi::BufferUsage::TransferSrc;
-				srcDesc.hostVisible = true;
+				srcDesc.memory = rhi::BufferMemory::HostVisible;
 
 				ImageDesc smallDesc;
 				smallDesc.width = 32; smallDesc.height = 32; smallDesc.format = ImageFormat::RGBA8;
@@ -4910,7 +4912,7 @@ int main()
 				BufferDesc stagingDesc;
 				stagingDesc.size = 64 * 64 * 4;
 				stagingDesc.usage = rhi::BufferUsage::TransferSrc;
-				stagingDesc.hostVisible = true;
+				stagingDesc.memory = rhi::BufferMemory::HostVisible;
 				stagingDesc.crossFrame = true;
 
 				ImageDesc persistDesc;

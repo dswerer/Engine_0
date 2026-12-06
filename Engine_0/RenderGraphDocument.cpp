@@ -737,7 +737,7 @@ namespace dEngine {
 			object.Set("depth", Json::Int(desc.depth));
 			object.Set("arrayLayers", Json::Int(desc.arrayLayers));
 			object.Set("mipLevels", Json::Int(desc.mipLevels));
-			object.Set("samples", Json::Int(desc.samples));
+			object.Set("samples", Json::Int(static_cast<int64_t>(rhi::SampleCountValue(desc.samples))));
 			object.Set("format", Json::Str(NameOf(desc.format, kImageFormats)));
 			object.Set("viewType", Json::Str(NameOf(desc.viewType, kViewTypes)));
 			object.Set("crossFrame", Json::Bool(desc.crossFrame));
@@ -754,7 +754,7 @@ namespace dEngine {
 					usage.Push(Json::Str(entry.second));
 			}
 			object.Set("usage", std::move(usage));
-			object.Set("hostVisible", Json::Bool(desc.hostVisible));
+			object.Set("hostVisible", Json::Bool(desc.memory == BufferMemory::HostVisible));
 			object.Set("crossFrame", Json::Bool(desc.crossFrame));
 			return object;
 		}
@@ -781,7 +781,9 @@ namespace dEngine {
 				desc.depth = reader.U32("depth", defaults.depth);
 				desc.arrayLayers = reader.U32("arrayLayers", defaults.arrayLayers);
 				desc.mipLevels = reader.U32("mipLevels", defaults.mipLevels);
-				desc.samples = reader.U32("samples", defaults.samples);
+				if (!rhi::TrySampleCount(reader.U32("samples", rhi::SampleCountValue(defaults.samples)),
+				desc.samples))
+				reader.Error("samples 仅支持 1/2/4/8/16");
 				desc.format = reader.EnumOf("format", defaults.format, kImageFormats);
 				desc.viewType = reader.EnumOf("viewType", defaults.viewType, kViewTypes);
 				desc.crossFrame = reader.Bool("crossFrame", defaults.crossFrame);
@@ -803,7 +805,8 @@ namespace dEngine {
 					}
 					desc.usage = static_cast<BufferUsage>(bits);
 				}
-				desc.hostVisible = reader.Bool("hostVisible", defaults.hostVisible);
+				desc.memory = reader.Bool("hostVisible", defaults.memory == BufferMemory::HostVisible)
+				? BufferMemory::HostVisible : BufferMemory::DeviceLocal;
 				desc.crossFrame = reader.Bool("crossFrame", defaults.crossFrame);
 				return desc;
 			}
@@ -962,7 +965,7 @@ namespace dEngine {
 				Json item = Json::Obj();
 				item.Set("binding", Json::Int(binding.binding));
 				item.Set("stride", Json::Int(binding.stride));
-				item.Set("perInstance", Json::Bool(binding.perInstance));
+				item.Set("perInstance", Json::Bool(binding.rate == VertexInputRate::PerInstance));
 				bindings.Push(std::move(item));
 			}
 			object.Set("vertexBindings", std::move(bindings));
@@ -1019,7 +1022,8 @@ namespace dEngine {
 					VertexInputBinding binding;
 					binding.binding = item.U32("binding", 0);
 					binding.stride = item.U32("stride", 0);
-					binding.perInstance = item.Bool("perInstance", false);
+					binding.rate = item.Bool("perInstance", false)
+						? VertexInputRate::PerInstance : VertexInputRate::PerVertex;
 					pipeline.vertexBindings.push_back(binding);
 				}
 			}

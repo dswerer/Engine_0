@@ -501,6 +501,17 @@ namespace {
 		}
 	}
 
+	VkSampleCountFlagBits ToVkSampleCount(SampleCount samples) {
+		switch (samples) {
+			case SampleCount::X1:  return VK_SAMPLE_COUNT_1_BIT;
+			case SampleCount::X2:  return VK_SAMPLE_COUNT_2_BIT;
+			case SampleCount::X4:  return VK_SAMPLE_COUNT_4_BIT;
+			case SampleCount::X8:  return VK_SAMPLE_COUNT_8_BIT;
+			case SampleCount::X16: return VK_SAMPLE_COUNT_16_BIT;
+			default:               return VK_SAMPLE_COUNT_1_BIT;
+		}
+	}
+
 	const char* ShaderStageName(ShaderStage stage) {
 		switch (stage) {
 			case ShaderStage::Vertex:      return "vertex";
@@ -620,8 +631,8 @@ namespace {
 				return false;
 			}
 			db.name = b->name;
-			db.nonWritable =
-				(b->decoration_flags & SPV_REFLECT_DECORATION_NON_WRITABLE) != 0;
+			db.access = (b->decoration_flags & SPV_REFLECT_DECORATION_NON_WRITABLE) != 0
+				? ResourceAccess::ReadOnly : ResourceAccess::ReadWrite;
 			bool runtimeArray = false;
 			for (uint32_t d = 0; d < b->array.dims_count; ++d) {
 				if (b->array.dims[d] == SPV_REFLECT_ARRAY_DIM_RUNTIME) {
@@ -748,7 +759,9 @@ namespace {
 						}
 						slot.stages |= stageFlag;
 						slot.binding.stages = slot.binding.stages | b.stages;
-						slot.binding.nonWritable = slot.binding.nonWritable && b.nonWritable;
+						slot.binding.access = (slot.binding.access == ResourceAccess::ReadOnly
+							&& b.access == ResourceAccess::ReadOnly)
+							? ResourceAccess::ReadOnly : ResourceAccess::ReadWrite;
 						slotFound = true;
 						break;
 					}
@@ -1253,7 +1266,7 @@ std::unique_ptr<Image> Device::CreateImage(const ImageCreateInfo& info)
 	imageCI.extent = { info.width, info.height, info.depth };
 	imageCI.mipLevels = info.mipLevels;
 	imageCI.arrayLayers = info.arrayLayers;
-	imageCI.samples = static_cast<VkSampleCountFlagBits>(info.samples);
+	imageCI.samples = ToVkSampleCount(info.samples);
 	imageCI.tiling = VK_IMAGE_TILING_OPTIMAL;
 	imageCI.usage = ToVkImageUsage(info.usage);
 	imageCI.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -1286,7 +1299,7 @@ std::unique_ptr<Image> Device::UploadImage(const void* data, std::uint64_t byteS
 	BufferCreateInfo stagingInfo;
 	stagingInfo.size = byteSize;
 	stagingInfo.usage = BufferUsage::TransferSrc;
-	stagingInfo.hostVisible = true;
+	stagingInfo.memory = BufferMemory::HostVisible;
 	auto staging = CreateBuffer(stagingInfo);
 	if (!staging) return nullptr;
 	std::memcpy(staging->Map(), data, static_cast<size_t>(byteSize));
@@ -1327,7 +1340,7 @@ std::unique_ptr<Buffer> Device::UploadBuffer(const void* data, std::uint64_t byt
 	BufferCreateInfo info;
 	info.size = byteSize;
 	info.usage = usage;
-	info.hostVisible = true;
+	info.memory = BufferMemory::HostVisible;
 	auto buffer = CreateBuffer(info);
 	if (!buffer) return nullptr;
 	std::memcpy(buffer->Map(), data, static_cast<size_t>(byteSize));
@@ -1374,7 +1387,7 @@ std::unique_ptr<Buffer> Device::CreateBuffer(const BufferCreateInfo& info)
 	VmaAllocationCreateInfo allocCI{};
 	allocCI.usage = VMA_MEMORY_USAGE_AUTO;
 	VmaAllocationInfo allocInfo{};
-	if (info.hostVisible) {
+	if (info.memory == BufferMemory::HostVisible) {
 		allocCI.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT
 			| VMA_ALLOCATION_CREATE_MAPPED_BIT;
 	}
@@ -2232,7 +2245,7 @@ std::unique_ptr<Pipeline> Device::CreatePipeline(const GraphicsPipelineDesc& des
 		for (const auto& slot : merged) {
 			if ((static_cast<uint32_t>(slot.binding.stages) & vertexish) == 0)
 				continue;
-			if (slot.binding.nonWritable)
+			if (slot.binding.access == ResourceAccess::ReadOnly)
 				continue;
 			if (slot.binding.type == ResourceType::StorageBuffer
 				|| slot.binding.type == ResourceType::StorageImage) {
@@ -2296,7 +2309,8 @@ std::unique_ptr<Pipeline> Device::CreatePipeline(const GraphicsPipelineDesc& des
 			VkVertexInputBindingDescription vk{};
 			vk.binding = b.binding;
 			vk.stride = b.stride;
-			vk.inputRate = b.perInstance ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX;
+			vk.inputRate = b.rate == VertexInputRate::PerInstance
+				? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX;
 			vkBindings.push_back(vk);
 		}
 		vkAttributes.reserve(desc.vertexAttributes.size());
@@ -2341,7 +2355,7 @@ std::unique_ptr<Pipeline> Device::CreatePipeline(const GraphicsPipelineDesc& des
 
 	VkPipelineMultisampleStateCreateInfo multisample{};
 	multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-	multisample.rasterizationSamples = static_cast<VkSampleCountFlagBits>(desc.samples == 0 ? 1u : desc.samples);
+	multisample.rasterizationSamples = ToVkSampleCount(desc.samples);
 
 	const bool hasDepth = desc.depthFormat != ImageFormat::None;
 	const bool hasStencil = desc.depthFormat == ImageFormat::D24S8;
@@ -2683,6 +2697,7 @@ void FrameSlot::Recycle()
 			live.clear();
 		}
 	}
+	++m_recycleGeneration;
 }
 
 #pragma endregion

@@ -37,14 +37,14 @@ namespace dEngine::examples {
 		mesh.name = "Cube";
 		mesh.vertexCount = static_cast<uint32_t>(vertices.size());
 		// 故意使用非连续源 binding，验证渲染适配会将它映射到 GPU binding 0。
-		mesh.layout.bindings = {{7, static_cast<uint32_t>(sizeof(Vertex)), false}};
+		mesh.layout.bindings = {{7, static_cast<uint32_t>(sizeof(Vertex)), rhi::VertexInputRate::PerVertex}};
 		mesh.layout.attributes = {
 			{VertexSemantic::Position, 0, 7, rhi::VertexFormat::Float3, static_cast<uint32_t>(offsetof(Vertex, position))},
 			{VertexSemantic::Normal, 0, 7, rhi::VertexFormat::Float3, static_cast<uint32_t>(offsetof(Vertex, normal))}
 		};
 		if (storage == CubeVertexStreams::Separate) {
 			constexpr uint32_t stride = sizeof(glm::vec3);
-			mesh.layout.bindings = {{7, stride, false}, {2, stride, false}};
+			mesh.layout.bindings = {{7, stride, rhi::VertexInputRate::PerVertex}, {2, stride, rhi::VertexInputRate::PerVertex}};
 			mesh.layout.attributes[0].offset = 0;
 			mesh.layout.attributes[1].binding = 2;
 			mesh.layout.attributes[1].offset = 0;

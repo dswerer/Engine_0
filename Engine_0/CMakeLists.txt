@@ -17,6 +17,12 @@ add_executable (Engine_0
 "MeshDrawData.cpp"
 "MeshGpu.h"
 "MeshGpu.cpp"
+"Model.h"
+"Model.cpp"
+"ModelGpu.h"
+"ModelGpu.cpp"
+"ImageUpload.h"
+"ImageUpload.cpp"
 "MeshRenderGraph.h"
 "MeshRenderGraph.cpp"
 "ContentResolver.h"
@@ -72,6 +78,22 @@ endif()
 # 源文件以 UTF-8 保存，显式告知 MSVC，避免按代码页 936 误读中文注释
 if (MSVC)
   target_compile_options (Engine_0 PRIVATE /utf-8)
+endif()
+
+# ---- 模型导入适配器：Assimp 只进这个静态库，不污染主可执行文件的链接面 ----
+option(ENGINE0_BUILD_MODEL_IMPORT "Build the Assimp-backed model importer" ON)
+find_package(assimp CONFIG QUIET)
+if (ENGINE0_BUILD_MODEL_IMPORT AND TARGET assimp::assimp)
+  add_library(Engine0ModelImport STATIC "Model.cpp" "ModelImport.cpp")
+  target_include_directories(Engine0ModelImport PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(Engine0ModelImport PUBLIC assimp::assimp glm::glm)
+  target_compile_features(Engine0ModelImport PUBLIC cxx_std_20)
+  if (MSVC)
+    target_compile_options(Engine0ModelImport PRIVATE /utf-8)
+  endif()
+  message(STATUS "Engine_0: model import enabled (assimp)")
+else()
+  message(STATUS "Engine_0: model import disabled (assimp not found)")
 endif()
 
 # spv_reflect 默认引用仓库内 spirv-headers 子目录；改用 Vulkan SDK 自带的 SPIRV-Headers

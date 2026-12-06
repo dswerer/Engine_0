@@ -11,8 +11,9 @@
 #include "ModulePack.h"
 #include "ShaderLibrary.h"
 #include "rhi/RHI.h"
-#include "AssimpMesh.h"
 #include "MeshGpu.h"
+#include "ModelImport.h"
+#include "ModelGpu.h"
 #include "MeshRenderGraph.h"
 #include "FrameData.h"
 #include "Camera.h"
@@ -116,7 +117,7 @@ RenderGraphModule BuildAtmosphereModuleDefinition(std::vector<std::string>* erro
 	BufferDesc paramsDesc;
 	paramsDesc.size = sizeof(AtmosphereParams);
 	paramsDesc.usage = rhi::BufferUsage::Uniform;
-	paramsDesc.hostVisible = true;
+	paramsDesc.memory = rhi::BufferMemory::HostVisible;
 	builder.DeclareBufferResource("AtmosphereParams", paramsDesc);
 
 	ImageOptions lutOptions;
@@ -174,20 +175,20 @@ RenderGraphModule BuildFishUpdateModuleDefinition(std::vector<std::string>* erro
 	BufferDesc boidsDesc;
 	boidsDesc.size = sizeof(BoidsParams);
 	boidsDesc.usage = rhi::BufferUsage::Uniform;
-	boidsDesc.hostVisible = true;
+	boidsDesc.memory = rhi::BufferMemory::HostVisible;
 	builder.DeclareBufferResource("BoidsParams", boidsDesc);
 
 	BufferDesc fishDesc;
 	fishDesc.size = kFishDataBytes;
 	fishDesc.usage = rhi::BufferUsage::Storage;
-	fishDesc.hostVisible = true;
+	fishDesc.memory = rhi::BufferMemory::HostVisible;
 	fishDesc.crossFrame = true;
 	builder.DeclareBufferResource("fishes", fishDesc);
 
 	BufferDesc outVelDesc;
 	outVelDesc.size = kOutVelBytes;
 	outVelDesc.usage = rhi::BufferUsage::Storage;
-	outVelDesc.hostVisible = false;
+	outVelDesc.memory = rhi::BufferMemory::DeviceLocal;
 	outVelDesc.crossFrame = true;
 	builder.DeclareBufferResource("outvel", outVelDesc);
 
@@ -279,7 +280,7 @@ bool PrecomputeAtmosphere(rhi::Device& device, const AtmosphereParams& params,
 	rhi::BufferCreateInfo uboInfo;
 	uboInfo.size = sizeof(AtmosphereParams);
 	uboInfo.usage = rhi::BufferUsage::Uniform;
-	uboInfo.hostVisible = true;
+	uboInfo.memory = rhi::BufferMemory::HostVisible;
 	atmoUBO = device.CreateBuffer(uboInfo);
 	if (!atmoUBO) {
 		cerr << "AtmosphereParams UBO 创建失败\n";
@@ -390,19 +391,19 @@ bool BuildFrameGraph(RenderGraph& graph, const MeshGpu& fishMesh,
 	BufferDesc frameUBO;
 	frameUBO.size = sizeof(FrameUniforms);
 	frameUBO.usage = rhi::BufferUsage::Uniform;
-	frameUBO.hostVisible = true;
+	frameUBO.memory = rhi::BufferMemory::HostVisible;
 	builder.DeclareBufferResource("FrameUniforms", frameUBO);
 
 	BufferDesc shadowUBO;
 	shadowUBO.size = sizeof(ShadowUniforms);
 	shadowUBO.usage = rhi::BufferUsage::Uniform;
-	shadowUBO.hostVisible = true;
+	shadowUBO.memory = rhi::BufferMemory::HostVisible;
 	builder.DeclareBufferResource("ShadowUniforms", shadowUBO);
 
 	BufferDesc boidsUBO;
 	boidsUBO.size = sizeof(BoidsParams);
 	boidsUBO.usage = rhi::BufferUsage::Uniform;
-	boidsUBO.hostVisible = true;
+	boidsUBO.memory = rhi::BufferMemory::HostVisible;
 	builder.DeclareBufferResource("BoidsParams", boidsUBO);
 
 	builder.DeclareBufferResource("AtmosphereParams", atmoUBO);
@@ -410,7 +411,7 @@ bool BuildFrameGraph(RenderGraph& graph, const MeshGpu& fishMesh,
 	BufferDesc fishDataDesc;
 	fishDataDesc.size = kFishDataBytes;
 	fishDataDesc.usage = rhi::BufferUsage::Storage;
-	fishDataDesc.hostVisible = true;
+	fishDataDesc.memory = rhi::BufferMemory::HostVisible;
 	fishDataDesc.crossFrame = true;
 	builder.DeclareBufferResource("fishes", fishDataDesc);
 
@@ -468,7 +469,8 @@ bool BuildFrameGraph(RenderGraph& graph, const MeshGpu& fishMesh,
 	const vector<MeshShaderInput> fishInputs = {
 		{VertexSemantic::Position, 0, 0, rhi::VertexFormat::Float3},
 		{VertexSemantic::Normal, 0, 1, rhi::VertexFormat::Float3},
-		{VertexSemantic::TexCoord, 0, 2, rhi::VertexFormat::Float2}
+		{VertexSemantic::Tangent, 0, 2, rhi::VertexFormat::Float4},
+		{VertexSemantic::TexCoord, 0, 3, rhi::VertexFormat::Float2}
 	};
 	RenderPassDesc shadowDesc0;
 	{
@@ -770,24 +772,36 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 
-	Mesh mesh;
+	// 鱼网格由模型导入器产出：unitScale 与原示例的 0.05 一致，
+	// 三点 patch 供 fish.tesc/fish.tese 做 PN 三角。
+	ContentResolver modelResolver;
+	modelResolver.Mount("assets", kAssetDir);
+	ModelImportOptions importOptions;
+	importOptions.unitScale = 0.05f;
+	importOptions.patchControlPoints = 3;
+	importOptions.flipUVs = false;
 	std::string meshError;
-	if (!LoadFishMesh(kAssetDir + "/lowpoly_fish.glb", mesh, &meshError)) {
-		cerr << "鱼网格加载失败: " << meshError << "\n";
+	auto imported = ImportModel(modelResolver, "assets/lowpoly_fish.glb", importOptions, &meshError);
+	if (!imported) {
+		cerr << "鱼网格导入失败: " << meshError << "\n";
 		if (window) glfwDestroyWindow(window);
 		if (glfwInitialized) glfwTerminate();
 		return 1;
 	}
+	for (const std::string& warning : imported->warnings)
+		cout << "模型导入警告: " << warning << '\n';
+
+	auto fishModel = ModelGpu::Upload(*device, std::move(*imported), &meshError);
+	if (!fishModel) {
+		cerr << "鱼模型上传失败: " << meshError << '\n';
+		if (window) glfwDestroyWindow(window);
+		if (glfwInitialized) glfwTerminate();
+		return 1;
+	}
+	const Mesh& mesh = fishModel->Source().meshes.front().mesh;
+	const MeshGpu& fishGpu = *fishModel->Meshes().front();
 	cout << "Fish mesh loaded: verts=" << mesh.vertexCount
 	     << " indices=" << mesh.indices->IndexCount() << "\n";
-
-	const auto fishGpu = UploadMesh(*device, mesh, &meshError);
-	if (!fishGpu) {
-		cerr << meshError << '\n';
-		if (window) glfwDestroyWindow(window);
-		if (glfwInitialized) glfwTerminate();
-		return 1;
-	}
 
 	AtmosphereParams atmosphereParams;
 	atmosphereParams.H_Rayleigh = 8500.0f;
@@ -878,7 +892,7 @@ int main(int argc, char** argv) {
 		if (!graphReady) {
 			graph.emplace(device.get(), &shaders);
 			const rhi::Image* backbuffer = currentFrame.has_value() ? currentFrame->backbuffer : nullptr;
-			if (!BuildFrameGraph(*graph, *fishGpu, atmoUBO.get(),
+			if (!BuildFrameGraph(*graph, fishGpu, atmoUBO.get(),
 				t2a.get(), ms.get(), sa.get(), backbuffer, options.smoke, fishModule)) {
 				return 1;
 			}
