@@ -269,6 +269,7 @@ namespace dEngine {
 			ShaderVariableUnbound,
 			PipelineCreationFailed,
 			DescriptorSetAllocationFailed,
+			InvalidRecordingFrameSlot,
 			TransferBindingTypeMismatch,
 			TransferReadSetMismatch,
 			TransferWriteSetMismatch,
@@ -343,14 +344,14 @@ namespace dEngine {
 		void ProcessRegister();
 		// 执行层开关：仅允许 Render/Compute，写资源不能有活跃读者，否则拒绝切换。
 		void SetPassActive(const std::string& name, bool active);
-		// 帧槽：BeginFrame 在录制当前帧命令之前调用，套用该槽的 mux 选择并刷新该槽描述符。
+		// 帧槽：传入 Device::BeginFrame 返回的槽。Mux 和描述符在录制/提交前应用。
 		void BeginFrame(uint32_t slot);
 		uint32_t CurrentFrameSlot() const { return m_currentSlot; }
 		uint32_t FrameSlotCount() const;
 		// mux 输出资源：Borrow-later（图像或缓冲；desc 与候选严格一致）
 		void RegisterMuxOutput(std::string name, std::set<std::string> readers, std::string writer,
 			ResourceDesc desc, uint32_t version = 0);
-		// 运行期 mux 选择：按帧槽保存，BeginFrame 时应用
+		// 运行期 mux 选择：按帧槽保存，录制准备时应用
 		void SetMuxSelection(const std::string& muxPass, uint32_t slot, uint32_t index);
 		void GenerateSubmitSequence();
 		// 手动分桶声明：整组校验失败时降级为非别名，须在 RealizeAll 之前调用。
@@ -365,7 +366,7 @@ namespace dEngine {
 		void RealizeAllPasses();
 		void RealizeAll();
 
-		// 录制单个 Pass：先注入其 barrier 批，再录命令。
+		// 仅录制 Pass 命令。更换计划或绑定后再次录制前，设备须先回收当前槽。
 		void RecordPass(rhi::CommandList& cmd, Pass* pass);
 		// 按 submitSeq 顺序遍历全部 Pass：先发该 Pass 的 barrier 批，再录命令
 		void RecordGraph(rhi::CommandList& cmd);
@@ -460,9 +461,10 @@ namespace dEngine {
 			TransferPassDesc& desc, const std::map<std::string, uint32_t>& bindingVersions);
 		void ResolvePresentPassDesc(const std::set<uint32_t>& read, const std::set<uint32_t>& write,
 			const PresentPassDesc& desc);
-		void RealizeShaderSets(rhi::Pipeline& pipeline, std::vector<ShaderBinding>& shaderBindings,
-			std::vector<std::unique_ptr<rhi::DescriptorSet>>& sets, PassTopology& topo,
-			uint32_t firstSetIndex = 0);
+		void ResolveShaderBindings(const rhi::Pipeline& pipeline, std::vector<ShaderBinding>& shaderBindings,
+			PassTopology& topo, uint32_t firstSetIndex);
+		void WriteShaderSets(const rhi::Pipeline& pipeline, const std::vector<ShaderBinding>& shaderBindings,
+			std::vector<std::unique_ptr<rhi::DescriptorSet>>& sets, uint32_t passId, uint32_t firstSetIndex);
 		// 把 PassDesc 的逻辑名解析成 RHI 阶段描述；失败打印原因并返回 false
 		bool ResolveShaderRefs(const std::vector<std::string>& refs,
 			std::vector<rhi::ShaderStageDesc>& out);
@@ -542,10 +544,11 @@ namespace dEngine {
 
 		struct FrameSlotState {
 			std::vector<uint32_t> muxSelections;
-			std::vector<uint32_t> appliedSelections;
 			std::vector<std::vector<std::unique_ptr<rhi::DescriptorSet>>> passSets;
 			std::vector<std::unique_ptr<rhi::Semaphore>> crossQueueSemaphores;
-			uint64_t frameSerial = 0;
+			uint64_t descriptorPlanVersion = 0;
+			uint64_t descriptorBindingVersion = 0;
+			std::optional<uint64_t> recordedGeneration;
 		};
 		std::vector<FrameSlotState> m_frameSlots;
 		uint32_t m_currentSlot = 0;
@@ -557,10 +560,13 @@ namespace dEngine {
 			std::vector<uint32_t> alternativeIds;
 		};
 		std::vector<MuxEntry> m_muxes;
-		bool ApplyMuxSelection(uint32_t slot);
+		void ApplyMuxSelection(uint32_t slot);
+		void PrepareRecording();
 		void RefreshSlotDescriptorSets(uint32_t slot);
-		// P2：编译完成后按屏障解析出的布局刷新所有帧槽的描述符
-		void RefreshAllSlotDescriptorSets();
+		void RecordPreparedBatch(rhi::CommandList& cmd, uint32_t batchIndex);
+		void RecordPreparedPass(rhi::CommandList& cmd, Pass* pass);
+		uint64_t m_planVersion = 0;
+		uint64_t m_bindingVersion = 1;
 		// (passId, resourceId) -> 该 Pass 的目标布局
 		std::map<std::pair<uint32_t, uint32_t>, rhi::ImageLayout> m_passImageLayouts;
 		void BuildSubmitPlan();

@@ -2697,6 +2697,7 @@ void FrameSlot::Recycle()
 			live.clear();
 		}
 	}
+	++m_recycleGeneration;
 }
 
 #pragma endregion

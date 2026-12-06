@@ -2466,6 +2466,8 @@ int main()
 				rhi::CommandList graphCmd = device->BeginCommandList();
 
 				computeGraph.RecordGraph(graphCmd);
+				// Recompiling must leave descriptor sets referenced by graphCmd intact.
+				computeGraph.CompileBarriers();
 
 				rhi::ImageBarrier outToRead;
 				outToRead.image = graphOut.get();
